@@ -437,7 +437,13 @@
       c.body.appendChild(mo);
     }
 
-    /* 준비물: 카드 맨 위 상자에 크게. 누르면 "챙겼어요" 표시 */
+    if (r.intro) { c.body.appendChild(el("p", "bake-intro", r.intro)); }
+
+    /* 왼쪽 준비물(작게) | 오른쪽 만드는 법 · 팁(바로 보임). 좁은 화면에서는 위아래로 */
+    var cols = el("div", "bake-cols");
+    c.body.appendChild(cols);
+
+    /* 준비물: 누르면 "챙겼어요" 표시 */
     var box = el("section", "bake-ing");
     var bh = el("div", "bake-ing-head");
     bh.appendChild(el("h3", "", "준비물"));
@@ -471,12 +477,10 @@
     box.appendChild(list);
     box.appendChild(el("p", "hint bake-ing-hint", "챙긴 재료를 누르면 체크돼요."));
     paintCount();
-    c.body.appendChild(box);
+    cols.appendChild(box);
 
-    if (r.intro) { c.body.appendChild(el("p", "bake-intro", r.intro)); }
-
-    var how = el("details", "bake-how");
-    how.appendChild(el("summary", "", "만드는 법 " + r.steps.length + "단계 · 팁 보기"));
+    var how = el("section", "bake-how");
+    how.appendChild(el("h3", "bake-how-title", "만드는 법 · " + r.steps.length + "단계"));
     var ol = el("ol", "bake-steps");
     r.steps.forEach(function (s) {
       var li = el("li");
@@ -493,7 +497,7 @@
       tips.appendChild(ul);
       how.appendChild(tips);
     }
-    c.body.appendChild(how);
+    cols.appendChild(how);
     return c.el;
   }
 

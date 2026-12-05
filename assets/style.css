@@ -1335,3 +1335,24 @@ body.cmp-full-open { overflow: hidden; }
 .pt-days .chip { padding: 5px 10px; }
 .pt-skips { display: flex; flex-direction: column; gap: 4px; }
 .pt-skip { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.82rem; padding: 4px 2px; border-top: 1px solid var(--line); }
+
+/* 베이킹 카드: 한 줄에 1개 · 왼쪽 준비물(작게) | 오른쪽 만드는 법 · 팁 */
+.bake-grid.desk-grid { grid-template-columns: 1fr; }
+.bake-intro { margin: -4px 0 12px; }
+.bake-cols { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 20px; align-items: start; }
+.bake-cols .bake-ing { padding: 8px 10px 6px; }
+.bake-cols .bake-ing-head { margin-bottom: 2px; }
+.bake-cols .bake-ing-head h3 { font-size: 0.86rem; }
+.bake-cols .bake-ing-item { padding: 3px 0; font-size: 0.82rem; gap: 7px; }
+.bake-cols .bake-ing-check { width: 13px; height: 13px; line-height: 10px; font-size: 0.55rem; }
+.bake-cols .bake-ing-name small { display: inline; margin: 0 0 0 4px; font-size: 0.68rem; }
+.bake-cols .bake-ing-amt { font-size: 0.82rem; }
+.bake-cols .bake-ing-list li.bake-ing-group { padding: 6px 0 0; font-size: 0.64rem; }
+.bake-cols .bake-ing-hint { margin-top: 2px; font-size: 0.64rem; }
+.bake-cols .bake-how { margin: 0; border: 0; padding: 0; }
+.bake-how-title { font-family: var(--font-display); font-size: 0.86rem; color: var(--accent-strong); margin: 0 0 6px; }
+.bake-cols .bake-steps { margin-top: 0; columns: 2 260px; column-gap: 26px; font-size: 0.82rem; line-height: 1.55; }
+.bake-cols .bake-steps li { break-inside: avoid; margin-bottom: 6px; }
+.bake-cols .bake-tips { margin-top: 8px; padding: 6px 10px; }
+.bake-cols .bake-tips ul { font-size: 0.76rem; }
+@media (max-width: 760px) { .bake-cols { grid-template-columns: 1fr; gap: 14px; } }
