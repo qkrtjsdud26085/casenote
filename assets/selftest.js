@@ -843,7 +843,7 @@
     /* 베이킹: 레시피 카드 3개, 준비물 먼저 · 체크 토글, 만드는 법은 접혀 있음 */
     await go("personal-baking"); await sleep(80);
     var bakes = $$("#view .bake-card");
-    ok("baking cards", bakes.length === 9 && bakes.map(function (c) { return c.getAttribute("data-recipe"); }).join("|") === "financier|pound|cookie|scone|muffin|levain|redvelvet|eggtart|brownie" && bakes.every(function (c) { return /쿠쿠 26L/.test($(".bake-oven", c).textContent); }) && !!$("#view .bake-oven-card") && bakes.every(function (c) { return $(".bake-ing", c) && $$(".bake-ing-item", c).length >= 7 && $("details.bake-how", c) && !$("details.bake-how", c).open; }), bakes.length);
+    ok("baking cards", bakes.length === 12 && bakes.map(function (c) { return c.getAttribute("data-recipe"); }).join("|") === "financier|pound|cookie|scone|muffin|levain|redvelvet|eggtart|brownie|butterbar|cocoascone|cocoacookie" && bakes.every(function (c) { return /쿠쿠 26L/.test($(".bake-oven", c).textContent); }) && !!$("#view .bake-oven-card") && bakes.every(function (c) { return $(".bake-ing", c) && $$(".bake-ing-item", c).length >= 7 && $("details.bake-how", c) && !$("details.bake-how", c).open; }), bakes.length);
     App.h.safeSet("hds_bake_order", ""); await App.doc("personal/baking").set({ order: [] }); await go("home"); await go("personal-baking"); await sleep(80);
     bakes = $$("#view .bake-card");
     var ing0 = $(".bake-ing-item", bakes[0]); ing0.click(); await sleep(20);
@@ -860,6 +860,9 @@
     ok("baking chip -> first", $("#view .bake-grid").firstChild.getAttribute("data-recipe") === "scone");
     var etc = $("#view .bake-card[data-recipe='eggtart']");
     ok("baking eggtart homemade pastry groups", $$(".bake-ing-group", etc).map(function (n) { return n.textContent; }).join("|") === "파이시트|필링" && $$(".bake-ing-item", etc).length === 10 && /10가지/.test($(".bake-ing-count", etc).textContent) && !/냉동 파이시트/.test($(".bake-ing", etc).textContent));
+    var bbc = $("#view .bake-card[data-recipe='butterbar']");
+    ok("baking butter bar crisp base + filling", $$(".bake-ing-group", bbc).map(function (n) { return n.textContent; }).join("|") === "쿠키 바닥|버터 필링" && $$(".bake-ing-item", bbc).length === 10 && /바삭/.test(bbc.textContent));
+    ok("baking cocoa recipes without dark chocolate", ["cocoascone", "cocoacookie"].every(function (k) { var c = $("#view .bake-card[data-recipe='" + k + "']"); var t = $(".bake-ing", c).textContent; return /코코아파우더/.test(t) && !/다크초콜릿|커버춰/.test(t); }));
     var bq = $("#view .bake-search"); setVal(bq, "블루베리"); await sleep(20);
     ok("baking search by ingredient", $$("#view .bake-card").filter(function (c) { return !c.hidden; }).map(function (c) { return c.getAttribute("data-recipe"); }).join("|") === "muffin" && $$("#view .bake-ing-item.hit").length === 1 && /1개/.test($("#view .bake-found").textContent));
     setVal(bq, "황치즈"); await sleep(20);
