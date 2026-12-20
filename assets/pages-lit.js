@@ -448,7 +448,17 @@
     var zo = el("button", "tool-btn", "−"), zi = el("button", "tool-btn", "+");
     zo.type = zi.type = "button"; zo.setAttribute("aria-label", "작게"); zi.setAttribute("aria-label", "크게");
     var zl = el("span", "count", "100%");
-    tools.appendChild(info); tools.appendChild(zo); tools.appendChild(zl); tools.appendChild(zi);
+    /* page jump: type a PDF page (1~N) or the journal page printed on the paper (e.g. 87) and press Enter */
+    var nav = el("form", "lit-pg-nav"); nav.hidden = true;
+    var prev = el("button", "tool-btn lit-pg-prev", "‹"), next = el("button", "tool-btn lit-pg-next", "›");
+    prev.type = next.type = "button"; prev.setAttribute("aria-label", "이전 쪽"); next.setAttribute("aria-label", "다음 쪽");
+    var pin = el("input", "lit-pg-in"); pin.type = "text"; pin.inputMode = "numeric"; pin.setAttribute("aria-label", "이동할 쪽 번호");
+    pin.title = "PDF 쪽(1부터) 또는 논문에 찍힌 쪽 번호를 적고 Enter";
+    var ptot = el("span", "count lit-pg-tot", "");
+    nav.appendChild(prev); nav.appendChild(pin); nav.appendChild(ptot); nav.appendChild(next);
+    var zoom = el("span", "lit-zoom");
+    zoom.appendChild(zo); zoom.appendChild(zl); zoom.appendChild(zi);
+    tools.appendChild(info); tools.appendChild(nav); tools.appendChild(zoom);
     parent.appendChild(tools);
     var pane = el("div", "lit-pane lit-pdf-pane");
     var pages = el("div", "lit-pages");
@@ -459,10 +469,66 @@
       var paperId = st(p).pdf && st(p).pdf.paperId;
       return pg && paperId ? { paperId: paperId, page: Number(pg.getAttribute("data-page")) } : null;
     });
-    var observer = null, renderSeq = 0;
+    var observer = null, renderSeq = 0, curPage = 1, lastDoc = null;
+
+    function curPaper() { return st(p).pdf ? paperById(p, st(p).pdf.paperId) : null; }
+    /* journal page = PDF page + offset (0 when the paper has no page range) */
+    function offsetOf() { var paper = curPaper(); return paper ? journalPage(paper, 1) - 1 : 0; }
+    function total() { return st(p).pdf ? st(p).pdf.doc.numPages : 0; }
+    /* "87" → PDF page; a number inside 1~N is a PDF page, otherwise it is read as a journal page */
+    function toPdfPage(v) {
+      var n = parseInt(String(v).replace(/[^\d]/g, ""), 10), N = total(), off = offsetOf();
+      if (!(n >= 1)) { return null; }
+      if (n <= N) { return n; }
+      if (off > 0 && n - off >= 1 && n - off <= N) { return n - off; }
+      return null;
+    }
+    function showPos() {
+      var N = total(), off = offsetOf();
+      if (document.activeElement !== pin) { pin.value = String(curPage); }
+      ptot.textContent = "/ " + N + "쪽" + (off > 0 ? " · 논문 p. " + (curPage + off) : "");
+      prev.disabled = curPage <= 1; next.disabled = curPage >= N;
+    }
+    function goPage(n) {
+      var pg = pages.querySelector(".lit-page[data-page='" + n + "']");
+      if (!pg) { return false; }
+      pane.scrollTop = pg.offsetTop - 12;
+      renderPage(pg);
+      curPage = n; showPos();
+      return true;
+    }
+    var scrollTick = false;
+    pane.addEventListener("scroll", function () {
+      if (scrollTick) { return; }
+      scrollTick = true;
+      requestAnimationFrame(function () {
+        scrollTick = false;
+        var y = pane.scrollTop + pane.clientHeight / 3, n = 1;
+        Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), function (pg) { if (pg.offsetTop <= y) { n = Number(pg.getAttribute("data-page")); } });
+        if (n !== curPage) { curPage = n; showPos(); }
+      });
+    });
+    nav.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var n = toPdfPage(pin.value);
+      if (!n) {
+        var N = total(), off = offsetOf();
+        pin.classList.add("bad");
+        ptot.textContent = "1~" + N + (off > 0 ? " 또는 논문 p. " + (1 + off) + "~" + (N + off) : "") + " 중에서 적어 주세요";
+        return;
+      }
+      pin.classList.remove("bad");
+      goPage(n); pin.value = String(n); pin.blur();
+    });
+    pin.addEventListener("input", function () { pin.classList.remove("bad"); });
+    pin.addEventListener("blur", function () { pin.classList.remove("bad"); showPos(); });
+    pin.addEventListener("focus", function () { pin.select(); });
+    prev.addEventListener("click", function () { goPage(Math.max(1, curPage - 1)); });
+    next.addEventListener("click", function () { goPage(Math.min(total(), curPage + 1)); });
 
     function empty(msg) {
       clear(pages);
+      nav.hidden = true; curPage = 1;
       var d = el("div", "pdfs-drop lit-drop");
       d.appendChild(el("strong", "", msg || "PDF를 여기에 끌어다 놓거나 [PDF 열기]를 누르세요"));
       d.appendChild(el("span", "hint", "PDF는 이 브라우저 안에서만 열려요. 다시 볼 때는 PDF를 다시 열어 주세요(형광펜 · 요약은 저장돼 있어요)."));
@@ -493,6 +559,7 @@
         pg.appendChild(cv);
         var tl = el("div", "textLayer"); tl.style.setProperty("--scale-factor", vp.scale);
         pg.appendChild(tl);
+        pg.appendChild(el("span", "lit-page-no", pg.getAttribute("data-label") || n + "쪽"));
         page.render({ canvasContext: cv.getContext("2d"), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null });
         return page.getTextContent().then(function (tc) {
           if (seq !== renderSeq) { return; }
@@ -512,16 +579,23 @@
         d.scale = fit * st(p).zoom;
         zl.textContent = Math.round(st(p).zoom * 100) + "%";
         info.textContent = d.name + " · " + d.doc.numPages + "쪽";
+        var off = offsetOf();
         for (var i = 1; i <= d.doc.numPages; i++) {
           var pg = el("div", "lit-page"); pg.setAttribute("data-page", i);
           pg.style.width = base.width * d.scale + "px"; pg.style.height = base.height * d.scale + "px";
-          pg.appendChild(el("span", "lit-page-no", i + "쪽"));
+          pg.setAttribute("data-label", i + "쪽" + (off > 0 ? " · p. " + (i + off) : ""));
+          pg.appendChild(el("span", "lit-page-no", pg.getAttribute("data-label")));
           pages.appendChild(pg);
         }
+        nav.hidden = false;
+        if (lastDoc !== d.doc) { lastDoc = d.doc; curPage = 1; }
+        var keep = Math.min(curPage, d.doc.numPages);
+        if (keep > 1) { goPage(keep); } else { pane.scrollTop = 0; curPage = 1; showPos(); }
         if (window.IntersectionObserver) {
           observer = new IntersectionObserver(function (ents) { ents.forEach(function (en) { if (en.isIntersecting) { renderPage(en.target); } }); }, { root: pane, rootMargin: "400px 0px" });
           Array.prototype.forEach.call(pages.children, function (pg2) { observer.observe(pg2); });
         } else { Array.prototype.forEach.call(pages.children, renderPage); }
+        if (pages.children[0]) { renderPage(pages.children[0]); }
       });
     }
     zo.addEventListener("click", function () { st(p).zoom = Math.max(0.5, Math.round((st(p).zoom - 0.15) * 100) / 100); layout(); });
@@ -532,7 +606,7 @@
       pane: pane, saver: saver,
       show: function (paper) {
         var d = st(p).pdf;
-        if (d && paper && d.paperId === paper.id) { if (!pages.querySelector(".lit-page")) { layout(); } return; }
+        if (d && paper && d.paperId === paper.id) { if (!pages.querySelector(".lit-page")) { layout(); } else { showPos(); } return; }
         empty(paper && paper.file ? "'" + paper.file + "'을(를) 열어 주세요" : null);
       },
       remark: function () { Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), markPage); },

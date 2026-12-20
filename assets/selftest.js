@@ -1031,8 +1031,19 @@
         var tbytes = await tdoc.save();
         var tdt = new DataTransfer(); tdt.items.add(new File([tbytes], "Forrest2005.pdf", { type: "application/pdf" }));
         var lin = $("#view .lit-pdf-input"); lin.files = tdt.files; change(lin);
-        for (var lw = 0; lw < 300 && !$("#view .lit-page .textLayer span"); lw++) { await sleep(100); }
-        ok("lit pdf opened", $$("#view .lit-page").length === 3 && /Forrest2005\.pdf · 3쪽/.test($("#view .lit-pdf-info").textContent) && /Indirect aggression page 1/.test(($("#view .lit-page .textLayer") || {}).textContent) && ((window.__MOCK_STORE["research/lit_ias"] || {}).papers || []).length === 1, $("#view .lit-pdf-info").textContent + " / pages " + $$("#view .lit-page").length + " / status " + $("#view .lit-status").textContent + " / pdfjs " + !!window.pdfjsLib);
+        for (var lw = 0; lw < 300 && !/Indirect aggression page 1/.test(($("#view .lit-page[data-page='1'] .textLayer") || {}).textContent || ""); lw++) { await sleep(100); }
+        ok("lit pdf opened", $$("#view .lit-page").length === 3 && /Forrest2005\.pdf · 3쪽/.test($("#view .lit-pdf-info").textContent) && /Indirect aggression page 1/.test(($("#view .lit-page[data-page='1'] .textLayer") || {}).textContent) && ((window.__MOCK_STORE["research/lit_ias"] || {}).papers || []).length === 1, $("#view .lit-pdf-info").textContent + " / pages " + $$("#view .lit-page").length + " / t1 " + (($("#view .lit-page[data-page='1'] .textLayer") || {}).textContent) + " / papers " + JSON.stringify((window.__MOCK_STORE["research/lit_ias"] || {}).papers));
+        var pgIn = $("#view .lit-pg-in"), pane0 = $("#view .lit-pdf-pane");
+        ok("lit page nav shown", !$("#view .lit-pg-nav").hidden && pgIn.value === "1" && /\/ 3쪽 · 논문 p\. 84/.test($("#view .lit-pg-tot").textContent) && /1쪽 · p\. 84/.test($("#view .lit-page-no").textContent), $("#view .lit-pg-tot").textContent);
+        pgIn.value = "3"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
+        ok("lit page jump pdf", pane0.scrollTop > 0 && pgIn.value === "3" && /논문 p\. 86/.test($("#view .lit-pg-tot").textContent), pane0.scrollTop + " " + pgIn.value);
+        $("#view .lit-pg-prev").click(); await sleep(80);
+        ok("lit page prev", pgIn.value === "2", pgIn.value);
+        pgIn.value = "86"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
+        ok("lit page jump journal", pgIn.value === "3", pgIn.value);
+        pgIn.value = "500"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(40);
+        ok("lit page jump bad", pgIn.classList.contains("bad") && /중에서 적어 주세요/.test($("#view .lit-pg-tot").textContent));
+        pgIn.value = "1"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
         var tspan = $("#view .lit-page .textLayer span");
         if (tspan) {
           var rg = document.createRange(); rg.selectNodeContents(tspan);

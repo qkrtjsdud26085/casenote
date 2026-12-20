@@ -1426,3 +1426,12 @@ body.cmp-full-open { overflow: hidden; }
   .lit-pane { height: 70vh; }
   .lit-tr-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
+.lit-pdf-tools { flex-wrap: wrap; }
+.lit-pg-nav { display: flex; align-items: center; gap: 4px; margin: 0 6px 0 0; }
+.lit-pg-nav[hidden] { display: none; }
+.lit-pg-in { width: 3.4em; text-align: center; padding: 3px 4px; font-family: var(--font-mono); font-size: 0.8rem; }
+.lit-pg-in.bad { border-color: var(--accent); color: var(--accent-strong); }
+.lit-pg-tot { white-space: nowrap; }
+.lit-pg-nav .tool-btn:disabled { opacity: 0.4; }
+.lit-zoom { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.lit-pdf-tools .lit-pdf-info { flex: 1 1 160px; }
