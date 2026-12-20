@@ -78,7 +78,7 @@
 
     var ids = ["home"];
     App.MENU.forEach(function (g) { g.pages.forEach(function (p) { ids.push(p); }); });
-    ok("page count", ids.length === 43, ids.length);
+    ok("page count", ids.length === 49, ids.length);
     for (var k = 0; k < ids.length; k++) {
       var id = ids[k];
       ok("registered " + id, !!App.pages[id], "missing page def");
@@ -159,7 +159,7 @@
     goLinks[0].click(); await sleep(150);
     ok("자격증 label opens 전체 현황", location.hash === "#/cert-list" && $$("#subnav .sub-group")[0].classList.contains("active"), location.hash);
     await go("ias-home");
-    ok("논문 menu rows", $$("#subnav .sub-row").length === 1 && $$("#subnav .sub-row > *").map(function (n) { return (n.querySelector(".sub-go") || n).textContent; }).join("|") === "① IAS 척도 타당화|② 비선형 공격성 임계점|논문 추천" && $("#subnav a.active").getAttribute("data-page") === "ias-home" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "개요 · 진행 단계|연구 흐름|문항표|오늘 논문 작성 기록" && !cardBy("핵심 수치") && !cardBy("파일 위치"), $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|"));
+    ok("논문 menu rows", $$("#subnav .sub-row").length === 1 && $$("#subnav .sub-row > *").map(function (n) { return (n.querySelector(".sub-go") || n).textContent; }).join("|") === "① IAS 척도 타당화|② 비선형 공격성 임계점|논문 추천|선행 논문 분석" && $("#subnav a.active").getAttribute("data-page") === "ias-home" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "개요 · 진행 단계|연구 흐름|문항표|오늘 논문 작성 기록" && !cardBy("핵심 수치") && !cardBy("파일 위치"), $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|"));
     await go("home");
 
     await go("ias-home");
@@ -981,6 +981,71 @@
       var bad = new DataTransfer(); bad.items.add(new File([new Uint8Array([1, 2, 3])], "책.ebsi", { type: "" }));
       pin.files = bad.files; change(pin); await sleep(40);
       ok("pdf rejects non-pdf", /PDF 파일만/.test($("#view .pdfs-status").textContent));
+    }
+    /* 박사 › 선행 논문 분석 */
+    var L = App.lit;
+    var pr = { authors: ["Forrest, S.", "Eatough, V.", "Shevlin, M."], year: "2005", title: "Measuring adult indirect aggression", journal: "Aggressive Behavior", volume: "31", issue: "1", pages: "84-97" };
+    ok("lit apa in-text", L.apaInText(pr, 4) === "(Forrest et al., 2005, p. 87)", L.apaInText(pr, 4));
+    ok("lit apa two + no page", L.apaInText({ authors: ["Kim, J.", "Lee, S."], year: 2023 }, null) === "(Kim & Lee, 2023)");
+    ok("lit apa korean", L.apaInText({ authors: ["김선영", "이철수", "박민"], year: 2020 }, 3) === "(김선영 외, 2020, p. 3)");
+    ok("lit apa offset", L.apaInText(Object.assign({}, pr, { offset: "0" }), 4) === "(Forrest et al., 2005, p. 4)");
+    ok("lit apa ref", L.apaRef(pr) === "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression. Aggressive Behavior, 31(1), 84–97.", L.apaRef(pr));
+    await go("lit-ias"); await sleep(120);
+    ok("lit page empty", !!$("#view .lit-drop") && $$("#view .lit-select option").length === 1 && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "분석|번역 전문|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
+    ok("lit menu label", $$("#subnav .sub-item").filter(function (a) { return /^lit-(ias|diss)$/.test(a.getAttribute("data-page")); }).map(function (a) { return a.textContent; }).join("|") === "IAS 척도 타당화|비선형 공격성 임계점" && /선행 논문 분석/.test($("#subnav .sub-row").textContent));
+    var litIn = { project: "ias", paper: Object.assign({}, pr, { file: "Forrest2005.pdf", lang: "en" }), summary: { fit: ["3요인 구조 근거"], intro: "서론 요약", method: "방법 요약", meaning: "의의 요약", limits: "한계 요약" }, translation: [{ page: 1, en: "Items were grouped.", ko: "문항은 묶였다." }, { page: 2, en: "Second.", ko: "둘째." }] };
+    await L.importJson("ias", litIn); await sleep(150);
+    await L.importJson("ias", litIn); await sleep(150);
+    var litPapers = (window.__MOCK_STORE["research/lit_ias"] || {}).papers || [];
+    ok("lit import once", litPapers.length === 1 && litPapers[0].title === pr.title, JSON.stringify(litPapers));
+    ok("lit summary shown", $$("#view .lit-select option").length === 1 && /Forrest et al\. \(2005\) · Measuring/.test($("#view .lit-select").textContent) && $("#view .lit-fit") && $("#view .lit-fit").textContent === "3요인 구조 근거" && /서론 요약/.test($("#view .lit-sum-pane").textContent) && /한계 요약/.test($("#view .lit-sum-pane").textContent), $("#view .lit-select").textContent + " / " + $("#view .lit-sum-pane").textContent);
+    var litId = litPapers[0] && litPapers[0].id;
+    await L.addHighlight("ias", { paperId: litId, text: "Items were\n grouped into three sub-\nscales", page: 4, section: "방법" });
+    await go("lit-ias-tr"); await sleep(150);
+    ok("lit translation", $$("#view .lit-tr-row").length === 2 && $$("#view .lit-tr-page").length === 2 && /문항은 묶였다/.test($("#view .lit-tr").textContent));
+    $$("#view .lit-modes .chip")[1].click(); await sleep(30);
+    ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only"));
+    $$("#view .lit-modes .chip")[0].click(); await sleep(30);
+    await go("lit-ias-hl"); await sleep(150);
+    ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales”" && $("#view .lit-hl-cite").textContent === "(Forrest et al., 2005, p. 87)" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
+    ok("lit chips", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|"));
+    $$("#view .lit-chips .chip")[1].click(); await sleep(30);
+    ok("lit filter", $$("#view .lit-hl-item").length === 0 && !!$("#view .lit-hl-list .empty-state"));
+    $$("#view .lit-chips .chip")[0].click(); await sleep(30);
+    var hsel = $("#view .lit-hl-sec"); hsel.value = "논의"; change(hsel); await sleep(80);
+    ok("lit change section", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [])[0].section === "논의");
+    await go("lit-diss-hl"); await sleep(120);
+    ok("lit diss separate", $$("#view .lit-hl-item").length === 0 && /아직 모은 문장이 없어요/.test($("#view .lit-hl-list").textContent));
+    if (libsOk) {
+      var dblob = await L.buildDocx([{ kind: "title", runs: "제목 & <test>" }, { kind: "ref", runs: L.apaRefRuns(pr) }, { kind: "quote", runs: "한 줄\n두 줄" }]);
+      var dz = await JSZip.loadAsync(dblob);
+      var dxml = await dz.file("word/document.xml").async("string");
+      ok("lit docx", dblob.size > 500 && /Forrest, S\./.test(dxml) && /<w:i\/>/.test(dxml) && /제목 &amp; &lt;test&gt;/.test(dxml) && /<w:br\/>/.test(dxml) && !!dz.file("word/styles.xml") && /w:hanging="720"/.test(dxml), dxml.slice(0, 200));
+      var pjsOk = false; try { await Promise.race([L.loadPdfjs(), sleep(10000).then(function () { throw new Error("timeout"); })]); pjsOk = true; } catch (e) { pjsOk = false; }
+      ok("lit pdf.js load (cdnjs)", pjsOk);
+      if (pjsOk) {
+        await go("lit-ias"); await sleep(150);
+        var tdoc = await PDFLib.PDFDocument.create();
+        var tfont = await tdoc.embedFont(PDFLib.StandardFonts.Helvetica);
+        for (var tp = 0; tp < 3; tp++) { tdoc.addPage([400, 500]).drawText("Indirect aggression page " + (tp + 1), { x: 40, y: 440, size: 16, font: tfont }); }
+        var tbytes = await tdoc.save();
+        var tdt = new DataTransfer(); tdt.items.add(new File([tbytes], "Forrest2005.pdf", { type: "application/pdf" }));
+        var lin = $("#view .lit-pdf-input"); lin.files = tdt.files; change(lin);
+        for (var lw = 0; lw < 300 && !$("#view .lit-page .textLayer span"); lw++) { await sleep(100); }
+        ok("lit pdf opened", $$("#view .lit-page").length === 3 && /Forrest2005\.pdf · 3쪽/.test($("#view .lit-pdf-info").textContent) && /Indirect aggression page 1/.test(($("#view .lit-page .textLayer") || {}).textContent) && ((window.__MOCK_STORE["research/lit_ias"] || {}).papers || []).length === 1, $("#view .lit-pdf-info").textContent + " / pages " + $$("#view .lit-page").length + " / status " + $("#view .lit-status").textContent + " / pdfjs " + !!window.pdfjsLib);
+        var tspan = $("#view .lit-page .textLayer span");
+        if (tspan) {
+          var rg = document.createRange(); rg.selectNodeContents(tspan);
+          var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(rg);
+          $("#view .lit-pdf-pane").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await sleep(60);
+          ok("lit pop shows", !$("#view .lit-pop").hidden);
+          $$("#view .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "서론"; })[0].click(); await sleep(150);
+          var hls = (window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [];
+          ok("lit drag saves", hls.length === 2 && hls[1].section === "서론" && hls[1].page === 1 && /Indirect aggression page 1/.test(hls[1].text) && hls[1].paperId === litId, JSON.stringify(hls[1]));
+          await sleep(100);
+          ok("lit hl marked", !!$("#view .lit-page[data-page='1'] .textLayer span.lit-hl"));
+        }
+      }
     }
     await go("home");
     await sleep(80);

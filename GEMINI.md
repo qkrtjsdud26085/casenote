@@ -43,6 +43,7 @@
 | `pages-ias.js` | 박사 › IAS 척도 타당화 (탭 4개) |
 | `pages-diss.js` | 박사 › 비선형 공격성 임계점 › 연구재단 선정 (탭 5개). 개요 · 로드맵 = 과제 정보(단계 표시 없음) → 연구 설계 · 흐름 한눈에(수치 + 흐름) → 목표 · 요약 · 기대효과 → 추진 일정(차트만, 일정의 "구분" 값이 위쪽 실선 구간으로) → 연구계획서 내용 전체(예전 별도 메뉴) → 자료 불러오기 |
 | `pages-phd.js` | 박사 › 비선형 [현재 진행중], 자격증(탭 3개, 임상심리사는 "자격 정보 · D-day" 카드와 "기출문제 바로가기" 카드 두 개만), AI(탭 3개) |
+| `pages-lit.js` | 박사 › 논문 › 선행 논문 분석 ▾[IAS 척도 타당화, 비선형 공격성 임계점] — 연구마다 따로(`lit-ias`, `lit-diss`), 페이지 안 탭 [분석 \| 번역 전문 \| 모은 문장](`-tr`, `-hl`은 navHidden). 분석: 맨 위 논문 고르기 + [PDF 열기 · 요약 불러오기 (JSON) · 서지 정보 · Word로 저장] → 왼쪽 PDF 전문(pdf.js 3.11.174를 쓸 때만 cdnjs에서 불러옴, 워커는 blob 사본으로 띄움, 글자 층이 있어 드래그 가능 → 작은 창에서 [서론 · 방법 · 논의 · 기타] 누르면 모은 문장에 저장 + 형광펜) \| 오른쪽 요약(내 논문에 쓸 만한 점 → 서론 · 연구방법 · 의의 · 한계, [수정]으로 직접 고침). **PDF는 브라우저 안에서만 열고 어디에도 안 올려**(다시 볼 땐 다시 열기, 파일 이름으로 논문과 짝지음). 번역 전문: 원문 \| 번역 나란히 또는 번역만, 여기서 드래그해도 저장(번역문에서 고르면 원문 문단도 같이). 모은 문장: 논문 · 묶음 칩 · 검색으로 거르고, 문장마다 APA 7 본문 인용(저자 1명 Last / 2명 A & B / 3명 이상 A et al., 한글 이름은 "외", 쪽 = PDF 쪽 + offset[기본은 서지의 첫 쪽 − 1]) · 묶음 바꾸기 · 메모, 아래 APA 참고문헌 목록 + [Word로 저장 · 참고문헌 복사 · JSON 내보내기]. **Word(.docx)는 JSZip으로 브라우저에서 직접 만듦**(맑은 고딕, 참고문헌은 둘째 줄부터 들여쓰기). Whimsical 마인드맵은 사이트 버튼 없이 Claude가 [JSON 내보내기] 파일을 읽어 만들어 줌. 요약 · 번역은 Claude Code가 만든 JSON을 넣어(아래 "선행 논문 분석 JSON") |
 | `pages-thesis.js` | 박사 › 논문 › 논문 추천(OpenAlex, 한 줄에 2편, 영어 요약은 translate.googleapis.com 공개 주소(막히면 MyMemory)로 한국어 번역해 오늘 추천(`research/reco` daily.items[].absKo)에 저장, 제목 · 저자는 원문 그대로) + 저장한 논문 목록(`research/papers`, 읽기 상태 · 메모 · 검색). `App.tpl.CHECK_FIELDS`도 여기서 정의해(pages-diss.js가 씀) |
 | `pages-writer.js`, `canvas.js` | 작가 탭 |
 | `pages-compose.js` | `App.richEditor`(한글 프로그램 같은 편집기 공용: 집필 · 일기, 도구 막대 오른쪽 [⛶ 전체 화면] 버튼 → 화면 꽉 채워 쓰기, Esc · 버튼으로 돌아오기, 전체 화면에서도 글자 수 · 저장 상태 표시) + 작가 › 집필: 한글 프로그램 같은 편집기(제목 · 작성 날짜 · 카테고리 · 완료, 서식 도구 막대, 글자 수 · 원고지 매수), 저장한 글 목록(누르면 불러와 수정, 삭제), 3분마다 자동 저장(창을 숨기거나 다른 메뉴로 갈 때도, 빈 새 글은 저장 안 함, 제목이 없으면 "제목 없음"), 저장 전 임시 글은 브라우저에도 보관 |
@@ -52,7 +53,7 @@
 
 ### 메뉴 구성 (`core.js`의 `App.MENU`)
 
-- **박사**: 논문(둘째 줄: ① IAS 척도 타당화 / ② 비선형 공격성 임계점 ▾[연구재단 선정, 현재 진행중(+1차년도 보고서 탭)] / 논문 추천) / 자격증 ▾([전체 현황], [범죄심리사], [피해상담사], [임상심리사]) / AI
+- **박사**: 논문(둘째 줄: ① IAS 척도 타당화 / ② 비선형 공격성 임계점 ▾[연구재단 선정, 현재 진행중(+1차년도 보고서 탭)] / 논문 추천 / 선행 논문 분석 ▾[IAS 척도 타당화, 비선형 공격성 임계점]) / 자격증 ▾([전체 현황], [범죄심리사], [피해상담사], [임상심리사]) / AI
 - **작가**: 집필 책상 / 글쓰기 기록 / 집필 / Capture / 아이디어 캔버스 / 문장 · 독서 노트 (드롭다운 없이 한 줄)
   - 집필 책상: 맨 위 [오늘의 집필 | 글감 빨리 적기] → 마감 다가오는 공모 → 지금 쓰고 있는 작품(작품 관리 페이지는 지워서 기존 `writer/works` 데이터만 보여 줘)
   - Capture(`writer-capture`): 글감 빨리 적기에 쓴 모든 글감(`writer/ideas`)을 최신순으로 보고 검색 · 수정 · 삭제
@@ -100,6 +101,7 @@ App.page({ id: "my-page", title: "제목", render: function (view) {
   - `research/gradreqs`: 졸업 요건 (화면에서는 지웠고 데이터만 남아 있어)
   - `research/projects`, `research/pj_*`: 예전 논문 프로젝트 (화면에서는 지웠고 데이터만 남아 있어)
   - IAS 연구 자료는 `ias_*`, 연구재단 선정 박사학위논문 자료는 `diss_*` 이름으로 저장돼(research-kit가 관리)
+  - 선행 논문 분석(p = `ias` | `diss`): `research/lit_<p>`(papers[] = { id, authors[ "Forrest, S." ], year, title, journal, volume, issue, pages, doi, lang, file[PDF 파일 이름], offset, addedAt }), `research/lit_<p>_p_<논문id>`(summary = { fit[], intro, method, meaning, limits }, translation[] = { page, en, ko }), `research/lit_<p>_hl`(items[] = { id, paperId, text, orig[번역문에서 고른 경우 원문 문단], page[PDF 쪽], section[서론 · 방법 · 논의 · 기타], memo, createdAt })
   - 자격증: `research/certs`, `research/certplan`, `research/certlog`, `research/certfiles`, 세부 자격증(`research/cert_crime_*`, `research/cert_victim_*`, `research/cert_clinical_*`)
   - AI: `research/aitools`, `research/aiprompts`, `research/ainotes`, `research/ailog`
 - **작가**: `writer/*`
@@ -124,6 +126,11 @@ App.page({ id: "my-page", title: "제목", render: function (view) {
 - **주간 리뷰**: 위쪽 왼쪽은 달력(그날 기분 이모티콘, 일기 쓴 날은 날짜 밑줄), 오른쪽은 고른 날의 기분 · 한 줄 메모 · 일기 자동 요약(1~3문장, 약 100자)과 "일기 전체 보기" 링크. 아래는 주간 리뷰 카드
 - **박사 연구 자료**는 각 연구 페이지의 "자료 불러오기 · 백업" 카드에서 JSON 파일로 불러와(원본 파일은 연구 폴더에 있어).
   - 박사학위 관련 자료는 `G:\내 드라이브\3. 대학원\6. 석박통합 6학차\연구재단`에 있어(연구계획서, 참고문헌, `박사학위논문_홈페이지자료.json`).
+- **선행 논문 분석 JSON** (내가 "요약해 줘 / 번역해 줘"라고 하면 Claude Code가 만드는 파일)
+  - 선행 논문 PDF는 `G:\내 드라이브\3. 내 연구\1. IAS\선행연구`(IAS) · `G:\내 드라이브\3. 내 연구\0. 연구재단\선행연구`(비선형)에 둬. JSON도 같은 폴더에 `<첫저자><연도>_요약.json`으로 저장하고, 나는 그 연구의 선행 논문 분석 › [요약 불러오기 (JSON)]로 넣어.
+  - 형식: `{ "type": "hds-lit", "version": 1, "project": "ias" | "diss", "paper": { "authors": ["Forrest, S.", ...], "year": "2005", "title", "journal", "volume", "issue", "pages": "84-97", "doi", "lang": "en" | "ko", "file": "PDF 파일 이름(사이트에서 열 PDF와 같게)" }, "summary": { "fit": ["내 논문에 쓸 만한 점", ...], "intro", "method", "meaning", "limits" }, "translation": [ { "page": PDF쪽, "en": "원문 문단", "ko": "번역" } ] }` — 여러 편은 `"papers": [ { ...paper 항목들, "summary", "translation" } ]`. 같은 DOI · 제목 · 파일 이름이면 같은 논문으로 보고 덮어써(모은 문장은 그대로).
+  - `fit`은 그 연구(IAS 한국판 타당화 / 비선형 공격성 임계점 박사논문) 기준으로 서론 · 방법 · 논의에 바로 쓸 점만 추려. 서지 정보는 논문 원문(첫 쪽 · DOI)에서 확인해서 넣고, 모르면 비워.
+  - Whimsical 정리: 모은 문장 › [JSON 내보내기] 파일(`모은문장_<IAS|비선형>_날짜.json`)을 읽어 Sunny 작업공간에 마인드맵(가운데 내 논문 → 서론 · 방법론 · 논의 가지 → 연관 문장끼리 묶음, 문장마다 APA 인용)으로 만들어.
 
 ## 6. 작업 방식 (꼭 지켜 줘)
 
