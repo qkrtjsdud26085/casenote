@@ -997,6 +997,8 @@
     var gq = L.parseApa("Archer, J., & Coyne, S. M. (2005). An integrated review of indirect, relational, and social aggression? Personality and Social Psychology Review, 9(3), 212-230. https://doi.org/10.1207/s15327957pspr0903_2");
     ok("lit parse apa question + doi", gq && gq.authors.join("|") === "Archer, J.|Coyne, S. M." && /aggression\?$/.test(gq.title) && gq.journal === "Personality and Social Psychology Review" && gq.doi === "10.1207/s15327957pspr0903_2", JSON.stringify(gq));
     ok("lit parse apa bad", L.parseApa("그냥 메모") === null);
+    ok("lit tidy english", L.tidy("Indirect aggres-\nsion is a \uFB01ne con-\n cept .") === "Indirect aggression is a fine concept." && L.tidy("I n d i r e c t aggression ( IAS )") === "Indirect aggression (IAS)", L.tidy("Indirect aggres-\nsion is a \uFB01ne con-\n cept ."));
+    ok("lit tidy korean", L.tidy("측정 도구\n를 사용했다 .") === "측정 도구를 사용했다." && L.tidy("간 접 공 격 척도의 타당화\n연구") === "간접공격 척도의 타당화 연구" && L.tidy("그 후 이 연구는\n성인을 대상으로 하였다") === "그 후 이 연구는 성인을 대상으로 하였다", L.tidy("측정 도구\n를 사용했다 ."));
     await go("lit-ias"); await sleep(120);
     ok("lit page empty", !!$("#view .lit-drop") && !$("#view .lit-select") && !!$("#view .lit-plist .empty-state") && $("#view .page-tabs .lit-open-hand").textContent === "PDF 열기" && !!$("#view .lit-sum-card .lit-json-input") && $$("#view .card").map(function (x) { return (x.querySelector(".tab-label") || {}).textContent; }).join("|") === "PDF|Highlights|Summary|Papers" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "분석|번역 전문|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
     ok("lit menu label", $$("#subnav .sub-item").filter(function (a) { return /^lit-(ias|diss)$/.test(a.getAttribute("data-page")); }).map(function (a) { return a.textContent; }).join("|") === "IAS 척도 타당화|비선형 공격성 임계점" && /선행 논문 분석/.test($("#subnav .sub-row").textContent));
@@ -1009,7 +1011,12 @@
     var litId = litPapers[0] && litPapers[0].id;
     await L.addHighlight("ias", { paperId: litId, text: "Items were\n grouped into three sub-\nscales", page: 4, section: "방법" });
     await sleep(120);
-    ok("lit side panel", $$("#view .lit-side-pane .lit-hl-item").length === 1 && $("#view .lit-side-pane .lit-hl-cite").textContent === "(Forrest et al., 2005, p. 87)" && $$("#view .lit-side-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0" && /문장 1/.test($("#view .lit-prow-n").textContent), $("#view .lit-side-pane").textContent);
+    ok("lit side panel", $$("#view .lit-side-pane .lit-hl-item").length === 1 && $("#view .lit-side-pane .lit-hl-cite").textContent === "p. 87" && $$("#view .lit-side-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0" && /문장 1/.test($("#view .lit-prow-n").textContent), $("#view .lit-side-pane").textContent);
+    ok("lit head info", !$("#view .lit-head").hidden && $("#view .lit-head-title").textContent === "Measuring adult indirect aggression" && $("#view .lit-head-au").textContent === "Forrest, S., Eatough, V., & Shevlin, M." && $("#view .lit-head-year").textContent === " (2005)" && /Aggressive Behavior, 31\(1\), 84–97/.test($("#view .lit-head-src").textContent), $("#view .lit-head").textContent);
+    var fsBefore = $("#view .lit-fs-val").textContent;
+    $("#view .lit-fs-up").click(); $("#view .lit-fs-up").click(); await sleep(30);
+    ok("lit font size", fsBefore === "100%" && $("#view .lit-fs-val").textContent === "120%" && getComputedStyle($("#view .lit-side-in")).zoom === "1.2" && localStorage.getItem("hds_lit_fs") === "1.2", $("#view .lit-fs-val").textContent + " " + getComputedStyle($("#view .lit-side-in")).zoom);
+    $("#view .lit-fs-down").click(); $("#view .lit-fs-down").click(); await sleep(30);
     $("#view .lit-info-btn").click(); await sleep(40);
     var apaIn = $("#view .lit-apa-in");
     apaIn.value = "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression: The development and psychometric assessment of the indirect aggression scales. Aggressive Behavior, 31(1), 84-97.";
@@ -1073,8 +1080,25 @@
           ok("lit hl marked", !!$("#view .lit-page[data-page='1'] .textLayer span.lit-hl"));
           ok("lit side after drag", $$("#view .lit-side-pane .lit-hl-item").length === 2 && /서론 · 1/.test($("#view .lit-side-pane").textContent));
           pgIn.value = "3"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
-          $$("#view .lit-side-pane button.lit-hl-cite").filter(function (b) { return /p\. 84\)/.test(b.textContent); })[0].click(); await sleep(120);
+          $$("#view .lit-side-pane button.lit-hl-cite").filter(function (b) { return b.textContent === "p. 84"; })[0].click(); await sleep(120);
           ok("lit cite jumps to page", pgIn.value === "1", pgIn.value);
+          pgIn.value = "3"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(400);
+          await go("lit-ias-hl"); await sleep(150);
+          await go("lit-ias"); await sleep(150);
+          for (var bw = 0; bw < 100 && !$("#view .lit-page"); bw++) { await sleep(100); }
+          await sleep(200);
+          ok("lit keeps place after menu change", $$("#view .lit-page").length === 3 && $("#view .lit-pg-in").value === "3" && $("#view .lit-pdf-pane").scrollTop > 0, $("#view .lit-pg-in").value);
+          var idbOk = await new Promise(function (res) { try { var rq = indexedDB.open("hds-lit-probe"); rq.onsuccess = function () { rq.result.close(); res(true); }; rq.onerror = function () { res(false); }; } catch (e) { res(false); } });
+          if (idbOk) {
+            L._dropOpen("ias");
+            await go("lit-ias-hl"); await sleep(100);
+            await go("lit-ias");
+            for (var rw = 0; rw < 150 && !$("#view .lit-page[data-page='3'] canvas"); rw++) { await sleep(100); }
+            ok("lit reopens remembered pdf", $$("#view .lit-page").length === 3 && $("#view .lit-pg-in").value === "3" && /Forrest2005\.pdf · 3쪽/.test($("#view .lit-pdf-info").textContent), $("#view .lit-pdf-info").textContent + " / " + $("#view .lit-pg-in").value);
+          }
+          var cv3 = $("#view .lit-page canvas");
+          ok("lit sharp canvas", cv3 && cv3.width >= 2 * parseFloat(cv3.style.width) - 1, cv3 && (cv3.width + " / " + cv3.style.width));
+          ok("lit no drag hint", !/글을 드래그하면/.test($("#view .lit-status").textContent), $("#view .lit-status").textContent);
         }
       }
     }

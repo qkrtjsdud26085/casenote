@@ -1465,3 +1465,18 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-info-grid .wide { grid-column: 1 / -1; }
 @media (max-width: 700px) { .lit-prow { grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); } .lit-prow-n { display: none; } }
 .lit-info-form > .lit-apa-msg { grid-column: 1 / -1; }
+/* 분석 탭: 논문 기본 정보 · 글씨 크기 */
+.lit-fs { zoom: var(--lit-fs, 1); }
+.lit-fs-ctl { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.lit-fs-ctl + .lit-open-hand { margin-left: 14px; }
+.lit-fs-val { min-width: 3.2em; text-align: center; }
+.lit-head { margin: 0 0 4px; padding: 14px 18px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 4px; background: var(--surface); }
+.lit-head[hidden] { display: none; }
+.lit-head-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 1.3rem; line-height: 1.4; }
+.lit-head-who { font-size: 0.9rem; }
+.lit-head-year { color: var(--ink-soft); }
+.lit-head-src { margin-top: 3px; font-size: 0.86rem; color: var(--ink-soft); }
+.lit-head-fix { margin-left: 6px; vertical-align: middle; }
+.lit-head-src .hint { margin: 0 0 0 6px; display: inline; }
+.lit-head-doi { color: var(--accent-2-strong); }
+.lit-side-in { padding-bottom: 8px; }
