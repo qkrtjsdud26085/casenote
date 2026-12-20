@@ -990,17 +990,33 @@
     ok("lit apa korean", L.apaInText({ authors: ["김선영", "이철수", "박민"], year: 2020 }, 3) === "(김선영 외, 2020, p. 3)");
     ok("lit apa offset", L.apaInText(Object.assign({}, pr, { offset: "0" }), 4) === "(Forrest et al., 2005, p. 4)");
     ok("lit apa ref", L.apaRef(pr) === "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression. Aggressive Behavior, 31(1), 84–97.", L.apaRef(pr));
+    var gs = L.parseApa("Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression: The development and psychometric assessment of the indirect aggression scales. Aggressive Behavior: Official Journal of the International Society for Research on Aggression, 31(1), 84-97.");
+    ok("lit parse apa scholar", gs && gs.authors.join("|") === "Forrest, S.|Eatough, V.|Shevlin, M." && gs.year === "2005" && /^Measuring adult indirect aggression: The development/.test(gs.title) && !/\.$/.test(gs.title) && /^Aggressive Behavior: Official Journal/.test(gs.journal) && gs.volume === "31" && gs.issue === "1" && gs.pages === "84-97", JSON.stringify(gs));
+    var gk = L.parseApa("김선영, & 이철수. (2020). 청소년의 관계적 공격성: 척도 타당화. 한국심리학회지: 법, 11(2), 101–125.");
+    ok("lit parse apa korean", gk && gk.authors.join("|") === "김선영|이철수" && gk.year === "2020" && gk.title === "청소년의 관계적 공격성: 척도 타당화" && gk.journal === "한국심리학회지: 법" && gk.pages === "101-125", JSON.stringify(gk));
+    var gq = L.parseApa("Archer, J., & Coyne, S. M. (2005). An integrated review of indirect, relational, and social aggression? Personality and Social Psychology Review, 9(3), 212-230. https://doi.org/10.1207/s15327957pspr0903_2");
+    ok("lit parse apa question + doi", gq && gq.authors.join("|") === "Archer, J.|Coyne, S. M." && /aggression\?$/.test(gq.title) && gq.journal === "Personality and Social Psychology Review" && gq.doi === "10.1207/s15327957pspr0903_2", JSON.stringify(gq));
+    ok("lit parse apa bad", L.parseApa("그냥 메모") === null);
     await go("lit-ias"); await sleep(120);
-    ok("lit page empty", !!$("#view .lit-drop") && $$("#view .lit-select option").length === 1 && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "분석|번역 전문|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
+    ok("lit page empty", !!$("#view .lit-drop") && !$("#view .lit-select") && !!$("#view .lit-plist .empty-state") && $("#view .page-tabs .lit-open-hand").textContent === "PDF 열기" && !!$("#view .lit-sum-card .lit-json-input") && $$("#view .card").map(function (x) { return (x.querySelector(".tab-label") || {}).textContent; }).join("|") === "PDF|Highlights|Summary|Papers" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "분석|번역 전문|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
     ok("lit menu label", $$("#subnav .sub-item").filter(function (a) { return /^lit-(ias|diss)$/.test(a.getAttribute("data-page")); }).map(function (a) { return a.textContent; }).join("|") === "IAS 척도 타당화|비선형 공격성 임계점" && /선행 논문 분석/.test($("#subnav .sub-row").textContent));
     var litIn = { project: "ias", paper: Object.assign({}, pr, { file: "Forrest2005.pdf", lang: "en" }), summary: { fit: ["3요인 구조 근거"], intro: "서론 요약", method: "방법 요약", meaning: "의의 요약", limits: "한계 요약" }, translation: [{ page: 1, en: "Items were grouped.", ko: "문항은 묶였다." }, { page: 2, en: "Second.", ko: "둘째." }] };
     await L.importJson("ias", litIn); await sleep(150);
     await L.importJson("ias", litIn); await sleep(150);
     var litPapers = (window.__MOCK_STORE["research/lit_ias"] || {}).papers || [];
     ok("lit import once", litPapers.length === 1 && litPapers[0].title === pr.title, JSON.stringify(litPapers));
-    ok("lit summary shown", $$("#view .lit-select option").length === 1 && /Forrest et al\. \(2005\) · Measuring/.test($("#view .lit-select").textContent) && $("#view .lit-fit") && $("#view .lit-fit").textContent === "3요인 구조 근거" && /서론 요약/.test($("#view .lit-sum-pane").textContent) && /한계 요약/.test($("#view .lit-sum-pane").textContent), $("#view .lit-select").textContent + " / " + $("#view .lit-sum-pane").textContent);
+    ok("lit summary shown", $$("#view .lit-prow").length === 1 && $("#view .lit-prow-cite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-prow-title").textContent) && $("#view .lit-prow").classList.contains("active") && $("#view .lit-fit") && $("#view .lit-fit").textContent === "3요인 구조 근거" && /서론 요약/.test($("#view .lit-sum-pane").textContent) && /한계 요약/.test($("#view .lit-sum-pane").textContent), $("#view .lit-plist").textContent + " / " + $("#view .lit-sum-pane").textContent);
     var litId = litPapers[0] && litPapers[0].id;
     await L.addHighlight("ias", { paperId: litId, text: "Items were\n grouped into three sub-\nscales", page: 4, section: "방법" });
+    await sleep(120);
+    ok("lit side panel", $$("#view .lit-side-pane .lit-hl-item").length === 1 && $("#view .lit-side-pane .lit-hl-cite").textContent === "(Forrest et al., 2005, p. 87)" && $$("#view .lit-side-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0" && /문장 1/.test($("#view .lit-prow-n").textContent), $("#view .lit-side-pane").textContent);
+    $("#view .lit-info-btn").click(); await sleep(40);
+    var apaIn = $("#view .lit-apa-in");
+    apaIn.value = "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression: The development and psychometric assessment of the indirect aggression scales. Aggressive Behavior, 31(1), 84-97.";
+    apaIn.dispatchEvent(new Event("input", { bubbles: true })); await sleep(30);
+    ok("lit apa paste fills", /읽었어요 · 저자 3명 · 쪽 84-97/.test($("#view .lit-apa-msg").textContent) && /psychometric assessment/.test($("#view .lit-info-prev").textContent), $("#view .lit-apa-msg").textContent);
+    $("#view .lit-info-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
+    ok("lit apa paste saved", /psychometric assessment of the indirect aggression scales$/.test(((window.__MOCK_STORE["research/lit_ias"] || {}).papers || [])[0].title) && $("#view .lit-info").hidden, JSON.stringify((window.__MOCK_STORE["research/lit_ias"] || {}).papers));
     await go("lit-ias-tr"); await sleep(150);
     ok("lit translation", $$("#view .lit-tr-row").length === 2 && $$("#view .lit-tr-page").length === 2 && /문항은 묶였다/.test($("#view .lit-tr").textContent));
     $$("#view .lit-modes .chip")[1].click(); await sleep(30);
@@ -1055,6 +1071,10 @@
           ok("lit drag saves", hls.length === 2 && hls[1].section === "서론" && hls[1].page === 1 && /Indirect aggression page 1/.test(hls[1].text) && hls[1].paperId === litId, JSON.stringify(hls[1]));
           await sleep(100);
           ok("lit hl marked", !!$("#view .lit-page[data-page='1'] .textLayer span.lit-hl"));
+          ok("lit side after drag", $$("#view .lit-side-pane .lit-hl-item").length === 2 && /서론 · 1/.test($("#view .lit-side-pane").textContent));
+          pgIn.value = "3"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
+          $$("#view .lit-side-pane button.lit-hl-cite").filter(function (b) { return /p\. 84\)/.test(b.textContent); })[0].click(); await sleep(120);
+          ok("lit cite jumps to page", pgIn.value === "1", pgIn.value);
         }
       }
     }

@@ -1435,3 +1435,33 @@ body.cmp-full-open { overflow: hidden; }
 .lit-pg-nav .tool-btn:disabled { opacity: 0.4; }
 .lit-zoom { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .lit-pdf-tools .lit-pdf-info { flex: 1 1 160px; }
+/* 분석 탭 배치: PDF | 모은 문장 → 요약 → 논문 목록 */
+.page-tabs.lit-tabs { align-items: center; }
+.lit-open-hand { margin-left: auto; padding: 0 8px 1px; background: none; border: 0; border-bottom: 2px solid var(--accent); font-family: "Gaegu", "Nanum Pen Script", cursive; font-weight: 700; font-size: 1.35rem; line-height: 1.3; color: var(--accent-strong); cursor: pointer; transform: rotate(-2deg); transition: transform .15s; }
+.lit-open-hand:hover, .lit-open-hand:focus-visible { transform: rotate(0) scale(1.05); }
+.lit-side-chips { margin: 0 0 8px; }
+.lit-side-pane { padding: 4px 12px 12px; background: var(--surface); }
+.lit-side-pane .lit-hl-item { margin-top: 8px; }
+button.lit-hl-cite { display: inline-block; padding: 0; background: none; border: 0; font: inherit; font-size: 0.8rem; color: var(--accent-2-strong); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.lit-sum-card { margin-top: 26px; }
+.lit-sum-tools { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
+.lit-sum-card .lit-sum-pane { height: auto; min-height: 0; max-height: none; overflow: visible; }
+.lit-bar .lit-bar-row { justify-content: flex-end; }
+.lit-plist { margin-top: 10px; max-height: calc(10 * 2.5rem + 2px); overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.lit-plist .empty-state { margin: 10px; }
+.lit-prow { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; height: 2.5rem; padding: 0 12px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.lit-prow:last-child { border-bottom: 0; }
+.lit-prow:hover { background: var(--surface-2); }
+.lit-prow.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.lit-prow-cite { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lit-prow-title { font-size: 0.84rem; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lit-prow-n { font-family: var(--font-mono); font-size: 0.74rem; color: var(--accent-2-strong); }
+.lit-apa-in { width: 100%; font-size: 0.84rem; }
+.lit-apa-msg { margin: 2px 0 6px; }
+.lit-apa-msg.bad { color: var(--accent-strong); }
+.lit-info-more { margin: 4px 0 8px; }
+.lit-info-more > summary { cursor: pointer; font-size: 0.82rem; color: var(--ink-soft); }
+.lit-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 12px; margin-top: 8px; }
+.lit-info-grid .wide { grid-column: 1 / -1; }
+@media (max-width: 700px) { .lit-prow { grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); } .lit-prow-n { display: none; } }
+.lit-info-form > .lit-apa-msg { grid-column: 1 / -1; }

@@ -145,6 +145,39 @@
   }
   function norm(s) { return String(s || "").replace(/-\s*\n\s*(?=[a-z])/g, "").replace(/\s+/g, " ").trim(); }
 
+  /* APA reference pasted from Google Scholar ([인용] → APA) → fields.
+     e.g. "Forrest, S., Eatough, V., & Shevlin, M. (2005). Title. Aggressive Behavior, 31(1), 84-97."
+          "김선영, & 이철수. (2020). 제목. 한국심리학회지: 법, 11(2), 1-20." */
+  function parseAuthors(s) {
+    s = String(s || "").trim().replace(/[\s,]+$/, "");
+    var out;
+    if (/[A-Za-z]/.test(s) && /,\s*[A-Z][a-z]?\./.test(s)) {
+      out = (s.match(/[^,&]+?,\s*(?:[A-Z][a-z]?\.\s*-?\s*)+/g) || []).map(function (x) { return x.replace(/^[\s,&.]+/, "").trim(); });
+    } else {
+      out = s.split(/\s*(?:,|&|·|;)\s*/).map(function (x) { return x.replace(/\.$/, "").trim(); });
+    }
+    return out.filter(function (x) { return x && !/^[.\s…]+$/.test(x); });
+  }
+  function parseApa(text) {
+    var s = String(text || "").replace(/\s+/g, " ").trim();
+    var ym = /\(\s*(\d{4}[a-z]?|n\.\s?d\.)\s*(?:,[^)]*)?\)\.?/.exec(s);
+    if (!ym) { return null; }
+    var out = { authors: parseAuthors(s.slice(0, ym.index)), year: ym[1].replace(/\s/g, "") };
+    var rest = s.slice(ym.index + ym[0].length).trim();
+    var dm = /\s*(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)(10\.\S+?)\.?\s*$/i.exec(rest);
+    if (dm) { out.doi = dm[1]; rest = rest.slice(0, dm.index); }
+    rest = rest.replace(/[.\s]+$/, "");
+    var PG = "([A-Za-z]?\\d+(?:\\s*[-–—]\\s*[A-Za-z]?\\d+)?)";
+    var m = new RegExp("^(.*),\\s*(\\d+[A-Za-z]?)\\s*(?:\\(([^)]*)\\))?\\s*,\\s*" + PG + "$").exec(rest) ||
+      /^(.*),\s*(\d+[A-Za-z]?)\s*(?:\(([^)]*)\))?$/.exec(rest);
+    var head = rest;
+    if (m) { head = m[1]; out.volume = m[2]; if (m[3]) { out.issue = m[3]; } if (m[4]) { out.pages = m[4].replace(/\s*[–—]\s*|\s+-\s+/g, "-"); } }
+    var tm = /^(.*[.?!])\s+([^.?!]+)$/.exec(head);
+    if (tm) { out.title = tm[1].replace(/\.$/, "").trim(); out.journal = tm[2].trim(); }
+    else { out.title = head.trim(); }
+    return out.title ? out : null;
+  }
+
   /* ---------- saving ---------- */
   function savePapers(p, papers) { return App.setDoc(R(p).list, { papers: papers }); }
   function addHighlight(p, h) {
@@ -273,28 +306,9 @@
     var b = PROJ[p].base;
     App.rkit.pageTabs(view, [b, b + "-tr", b + "-hl"], which === "an" ? b : b + "-" + which);
   }
-  /* paper picker + buttons. onChange(paper) runs whenever the list or the choice changes */
-  function paperBar(view, p, opts) {
-    var c = ui.card(view, { tab: "Papers", tone: "t-1", title: "논문", wide: true });
-    c.el.classList.add("lit-bar");
-    var row = el("div", "lit-bar-row");
-    var sel = el("select", "lit-select"); sel.setAttribute("aria-label", "논문 고르기");
-    row.appendChild(sel);
-    var tools = el("div", "lit-bar-tools");
-    row.appendChild(tools);
-    c.body.appendChild(row);
-    var status = el("p", "hint lit-status");
-    c.body.appendChild(status);
-    var infoBox = el("div", "lit-info"); infoBox.hidden = true;
-    c.body.appendChild(infoBox);
-
-    if (opts.pdf) {
-      var pdfIn = el("input"); pdfIn.type = "file"; pdfIn.accept = "application/pdf,.pdf"; pdfIn.hidden = true; pdfIn.className = "lit-pdf-input";
-      var pdfBtn = el("button", "tool-btn", "PDF 열기"); pdfBtn.type = "button";
-      pdfBtn.addEventListener("click", function () { pdfIn.click(); });
-      pdfIn.addEventListener("change", function () { var f = pdfIn.files && pdfIn.files[0]; if (f) { opts.pdf(f); } pdfIn.value = ""; });
-      tools.appendChild(pdfBtn); tools.appendChild(pdfIn);
-    }
+  /* [요약 불러오기 (JSON)] — a button + hidden file input; messages go to statusEl() */
+  function jsonButton(p, statusEl) {
+    var wrap = el("span", "lit-json");
     var jsonIn = el("input"); jsonIn.type = "file"; jsonIn.accept = ".json,application/json"; jsonIn.hidden = true; jsonIn.className = "lit-json-input";
     var jsonBtn = el("button", "tool-btn", "요약 불러오기 (JSON)"); jsonBtn.type = "button";
     jsonBtn.addEventListener("click", function () { jsonIn.click(); });
@@ -306,21 +320,66 @@
         try { data = JSON.parse(text); } catch (e) { throw new Error("JSON 형식이 아니에요: " + e.message); }
         if (data.project && data.project !== p && !window.confirm("이 파일은 '" + (PROJ[data.project] ? PROJ[data.project].name : data.project) + "'용이에요. 그래도 '" + PROJ[p].name + "'에 넣을까요?")) { return null; }
         return importJson(p, data);
-      }).then(function (n) { if (n) { status.textContent = "불러오기 완료 · 논문 " + n + "편 (모은 문장은 그대로예요)"; } })
+      }).then(function (n) { if (n && statusEl()) { statusEl().textContent = "불러오기 완료 · 논문 " + n + "편 (모은 문장은 그대로예요)"; } })
         .catch(function (err) { window.alert("불러오기 실패: " + err.message); })
         .then(function () { jsonIn.value = ""; });
     });
-    tools.appendChild(jsonBtn); tools.appendChild(jsonIn);
-    var infoBtn = el("button", "tool-btn", "서지 정보"); infoBtn.type = "button";
+    wrap.appendChild(jsonBtn); wrap.appendChild(jsonIn);
+    return wrap;
+  }
+
+  /* papers: a drop-down (번역 탭) or a 10-row list (분석 탭, opts.list). onChange(paper) runs whenever the list or the choice changes */
+  function paperBar(view, p, opts) {
+    var c = ui.card(view, { tab: "Papers", tone: "t-1", title: opts.list ? "논문 목록" : "논문", wide: true });
+    c.el.classList.add("lit-bar");
+    var row = el("div", "lit-bar-row");
+    var sel = null, plist = null;
+    if (opts.list) {
+      plist = el("div", "lit-plist"); plist.setAttribute("role", "listbox"); plist.setAttribute("aria-label", "논문 고르기");
+    } else {
+      sel = el("select", "lit-select"); sel.setAttribute("aria-label", "논문 고르기");
+      row.appendChild(sel);
+    }
+    var tools = el("div", "lit-bar-tools");
+    row.appendChild(tools);
+    c.body.appendChild(row);
+    var status = opts.status || el("p", "hint lit-status");
+    if (!opts.status) { c.body.appendChild(status); }
+    var infoBox = el("div", "lit-info"); infoBox.hidden = true;
+    c.body.appendChild(infoBox);
+    if (plist) { c.body.appendChild(plist); }
+
+    if (opts.json !== false) { tools.appendChild(jsonButton(p, function () { return status; })); }
+    var infoBtn = el("button", "tool-btn lit-info-btn", "서지 정보"); infoBtn.type = "button";
     infoBtn.addEventListener("click", function () { infoBox.hidden = !infoBox.hidden; if (!infoBox.hidden) { drawInfo(); } });
     tools.appendChild(infoBtn);
     if (opts.word) { tools.appendChild(opts.word); }
 
-    sel.addEventListener("change", function () {
-      setCur(p, sel.value);
-      infoBox.hidden = true;
-      fire();
-    });
+    if (sel) {
+      sel.addEventListener("change", function () {
+        setCur(p, sel.value);
+        infoBox.hidden = true;
+        fire();
+      });
+    }
+    function choose(id) { setCur(p, id); if (sel) { sel.value = id; } infoBox.hidden = true; drawList(); fire(); }
+    function drawList() {
+      if (!plist) { return; }
+      clear(plist);
+      var papers = st(p).papers;
+      if (!papers.length) { plist.appendChild(ui.empty("아직 논문이 없어요. 위의 [PDF 열기]나 요약의 [요약 불러오기]로 시작하세요.")); return; }
+      papers.forEach(function (x) {
+        var r = el("button", "lit-prow" + (x.id === st(p).cur ? " active" : "")); r.type = "button";
+        r.setAttribute("role", "option"); r.setAttribute("aria-selected", x.id === st(p).cur ? "true" : "false"); r.setAttribute("data-id", x.id);
+        var hasAu = (x.authors || []).filter(Boolean).length;
+        r.appendChild(el("span", "lit-prow-cite", hasAu ? apaInText(Object.assign({}, x, { offset: 0 }), null).slice(1, -1) : "저자 미입력"));
+        r.appendChild(el("span", "lit-prow-title", x.title || x.file || "제목 없음"));
+        var n = st(p).hl.filter(function (h) { return h.paperId === x.id; }).length;
+        r.appendChild(el("span", "lit-prow-n", n ? "문장 " + n : ""));
+        r.addEventListener("click", function () { if (x.id !== st(p).cur) { choose(x.id); } });
+        plist.appendChild(r);
+      });
+    }
     function current() { return paperById(p, st(p).cur); }
     function fire() {
       var paper = current();
@@ -332,6 +391,16 @@
       var paper = current();
       if (!paper) { infoBox.hidden = true; return; }
       var f = el("form", "lit-info-form");
+      /* main path: paste the APA reference from Google Scholar */
+      var pasteLab = el("label", "lit-f wide lit-apa-paste");
+      pasteLab.appendChild(el("span", "f-label", "구글 스콜라에서 논문 아래 [인용] → APA를 복사해 여기에 붙여 넣으세요"));
+      var paste = el("textarea", "lit-apa-in"); paste.rows = 3;
+      paste.placeholder = "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression … Aggressive Behavior, 31(1), 84-97.";
+      pasteLab.appendChild(paste); f.appendChild(pasteLab);
+      var pasteMsg = el("p", "hint lit-apa-msg", ""); f.appendChild(pasteMsg);
+      var more = el("details", "lit-f wide lit-info-more");
+      more.appendChild(el("summary", "", "직접 고치기 (저자 · 연도 · 쪽 등)"));
+      var grid = el("div", "lit-info-grid"); more.appendChild(grid);
       var FIELDS = [
         { k: "authors", l: "저자 (한 줄에 한 명, 예: Forrest, S.)", area: true },
         { k: "year", l: "연도" }, { k: "title", l: "제목", wide: true }, { k: "journal", l: "학술지", wide: true },
@@ -345,7 +414,19 @@
         var inp = fd.area ? el("textarea") : el("input");
         if (fd.area) { inp.rows = 3; inp.value = (paper.authors || []).join("\n"); }
         else { inp.value = paper[fd.k] === undefined || paper[fd.k] === null ? "" : String(paper[fd.k]); }
-        inputs[fd.k] = inp; lab.appendChild(inp); f.appendChild(lab);
+        inputs[fd.k] = inp; lab.appendChild(inp); grid.appendChild(lab);
+      });
+      f.appendChild(more);
+      paste.addEventListener("input", function () {
+        var v = paste.value.trim();
+        if (!v) { pasteMsg.textContent = ""; return; }
+        var r = parseApa(v);
+        if (!r) { pasteMsg.textContent = "APA 형식으로 읽지 못했어요. 연도가 (2005)처럼 괄호 안에 있는지 확인하거나, 아래 [직접 고치기]로 넣어 주세요."; pasteMsg.classList.add("bad"); return; }
+        pasteMsg.classList.remove("bad");
+        inputs.authors.value = (r.authors || []).join("\n");
+        ["year", "title", "journal", "volume", "issue", "pages", "doi"].forEach(function (k) { if (k === "doi" && !r.doi) { return; } inputs[k].value = r[k] || ""; });
+        pasteMsg.textContent = "읽었어요 · 저자 " + (r.authors || []).length + "명" + (r.pages ? " · 쪽 " + r.pages : " · 쪽 번호 없음(인용 쪽은 PDF 쪽으로 계산돼요)") + ". 아래 미리 보기를 확인하고 [저장]을 누르세요.";
+        preview();
       });
       var acts = el("div", "lit-f wide lit-info-acts");
       var save = el("button", "tool-btn", "저장"); save.type = "submit";
@@ -378,21 +459,55 @@
         ]).then(function () { setCur(p, ""); infoBox.hidden = true; status.textContent = "논문을 지웠어요."; });
       });
       infoBox.appendChild(f);
+      paste.focus();
     }
 
     App.watchDoc(R(p).list, function (d) {
       var papers = (d && d.papers ? d.papers : []).slice().sort(function (a, b) { return String(b.addedAt || "").localeCompare(String(a.addedAt || "")); });
       st(p).papers = papers;
       if (!paperById(p, st(p).cur)) { setCur(p, papers[0] ? papers[0].id : ""); }
-      clear(sel);
-      if (!papers.length) { var o = el("option", "", "아직 논문이 없어요 — PDF를 열거나 요약 JSON을 불러오세요"); o.value = ""; sel.appendChild(o); }
-      papers.forEach(function (x) { var o2 = el("option", "", paperLabel(x)); o2.value = x.id; sel.appendChild(o2); });
-      sel.value = st(p).cur;
+      if (sel) {
+        clear(sel);
+        if (!papers.length) { var o = el("option", "", "아직 논문이 없어요 — PDF를 열거나 요약 JSON을 불러오세요"); o.value = ""; sel.appendChild(o); }
+        papers.forEach(function (x) { var o2 = el("option", "", paperLabel(x)); o2.value = x.id; sel.appendChild(o2); });
+        sel.value = st(p).cur;
+      }
+      drawList();
       if (!infoBox.hidden) { drawInfo(); }
       fire();
     });
-    App.watchDoc(R(p).hl, function (d) { st(p).hl = d && d.items ? d.items : []; if (opts.onHl) { opts.onHl(st(p).hl); } });
-    return { status: status, current: current, select: function (id) { setCur(p, id); sel.value = id; fire(); } };
+    App.watchDoc(R(p).hl, function (d) { st(p).hl = d && d.items ? d.items : []; drawList(); if (opts.onHl) { opts.onHl(st(p).hl); } });
+    return { status: status, current: current, openInfo: function () { if (current()) { infoBox.hidden = false; drawInfo(); c.el.scrollIntoView({ behavior: "smooth", block: "start" }); } },
+      select: function (id) { setCur(p, id); if (sel) { sel.value = id; } drawList(); fire(); } };
+  }
+
+  /* one collected sentence (used by the 분석 side panel and the 모은 문장 tab). opts.onGo(h) → jump to its PDF page */
+  function hlItem(p, h, opts) {
+    opts = opts || {};
+    var paper = paperById(p, h.paperId);
+    var d = el("div", "lit-hl-item"); d.setAttribute("data-id", h.id);
+    d.appendChild(el("div", "lit-hl-text", "“" + h.text + "”"));
+    if (h.orig) { d.appendChild(el("div", "lit-hl-orig", "원문 · " + h.orig)); }
+    var cite = el(opts.onGo && h.page ? "button" : "div", "lit-hl-cite", apaInText(paper, h.page) + (paper ? "" : " · 지워진 논문"));
+    if (opts.onGo && h.page) { cite.type = "button"; cite.title = "PDF " + h.page + "쪽으로 가기"; cite.addEventListener("click", function () { opts.onGo(h); }); }
+    d.appendChild(cite);
+    var meta = el("div", "lit-hl-meta");
+    var ss = el("select", "lit-hl-sec"); ss.setAttribute("aria-label", "묶음 바꾸기");
+    SECTIONS.forEach(function (s) { var o = el("option", "", s); o.value = s; ss.appendChild(o); });
+    ss.value = h.section;
+    ss.addEventListener("change", function () { updateHighlights(p, function (items) { return items.map(function (x) { return x.id === h.id ? Object.assign({}, x, { section: ss.value }) : x; }); }); });
+    var memo = el("input", "lit-hl-memo"); memo.placeholder = "메모 (예: 서론 2문단에 인용)"; memo.value = h.memo || ""; memo.setAttribute("aria-label", "메모");
+    memo.addEventListener("change", function () { updateHighlights(p, function (items) { return items.map(function (x) { return x.id === h.id ? Object.assign({}, x, { memo: memo.value.trim() }) : x; }); }); });
+    var cp = el("button", "icon-btn", "⧉"); cp.type = "button"; cp.title = "인용과 함께 복사";
+    cp.addEventListener("click", function () { H.copyText("“" + h.text + "” " + apaInText(paper, h.page), cp); });
+    var del = el("button", "icon-btn", "×"); del.type = "button"; del.title = "삭제";
+    del.addEventListener("click", function () {
+      if (!window.confirm("이 문장을 모은 문장에서 뺄까요?")) { return; }
+      updateHighlights(p, function (items) { return items.filter(function (x) { return x.id !== h.id; }); });
+    });
+    meta.appendChild(ss); meta.appendChild(memo); meta.appendChild(cp); meta.appendChild(del);
+    d.appendChild(meta);
+    return d;
   }
 
   /* ---------- selection → save popup (PDF text and translation text) ---------- */
@@ -610,6 +725,7 @@
         empty(paper && paper.file ? "'" + paper.file + "'을(를) 열어 주세요" : null);
       },
       remark: function () { Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), markPage); },
+      go: function (n) { return goPage(n); },
       layout: layout
     };
   }
@@ -640,7 +756,7 @@
         st(p).pdf = { paperId: hit.id, name: file.name, doc: doc, scale: 1 };
         bar.select(hit.id);
         viewer.layout();
-        bar.status.textContent = "글을 드래그하면 [서론 · 방법 · 논의 · 기타] 중 하나로 모을 수 있어요." + (hit.authors && hit.authors.length ? "" : " 저자 · 연도는 [서지 정보]에서 채워 주세요(APA 인용에 쓰여요).");
+        bar.status.textContent = "글을 드래그하면 [서론 · 방법 · 논의 · 기타] 중 하나로 모을 수 있어요." + (hit.authors && hit.authors.length ? "" : " 저자 · 연도는 맨 아래 논문 목록의 [서지 정보]에 구글 스콜라 APA 인용을 붙여 넣으면 채워져요.");
       });
     }).catch(function (err) { bar.status.textContent = ""; window.alert("PDF를 열지 못했어요: " + err.message); });
   }
@@ -709,10 +825,38 @@
     };
   }
 
-  /* ========== 분석 탭 ========== */
+  /* ========== 분석 탭 ==========
+     [분석 | 번역 전문 | 모은 문장 ……… PDF 열기]
+     PDF 전문 | 이 논문에서 모은 문장
+     요약 (+ 요약 불러오기)
+     논문 목록 (10줄 미리 보기 · 서지 정보 · Word로 저장) */
   function renderAnalysis(view, p) {
     tabsFor(view, p, "an");
-    var viewer, sum;
+    var viewer, sum, side, bar;
+    var tabsNav = view.querySelector(".page-tabs:last-of-type") || view.lastElementChild;
+    var pdfIn = el("input"); pdfIn.type = "file"; pdfIn.accept = "application/pdf,.pdf"; pdfIn.hidden = true; pdfIn.className = "lit-pdf-input";
+    var pdfBtn = el("button", "lit-open-hand", "PDF 열기"); pdfBtn.type = "button"; pdfBtn.title = "내 컴퓨터의 PDF 열기 (이 브라우저 안에서만 열려요)";
+    pdfBtn.addEventListener("click", function () { pdfIn.click(); });
+    pdfIn.addEventListener("change", function () { var f = pdfIn.files && pdfIn.files[0]; if (f) { openPdf(p, f, bar, viewer); } pdfIn.value = ""; });
+    tabsNav.classList.add("lit-tabs");
+    tabsNav.appendChild(pdfBtn); tabsNav.appendChild(pdfIn);
+
+    var split = el("div", "lit-split");
+    view.appendChild(split);
+    var left = ui.card(split, { tab: "PDF", tone: "t-1", title: "전문" });
+    var status = el("p", "hint lit-status");
+    left.body.appendChild(status);
+    var right = ui.card(split, { tab: "Highlights", tone: "t-2", title: "모은 문장" });
+    viewer = pdfViewer(left.body, p);
+    side = hlSide(right.body, p, function (h) { if (st(p).pdf && st(p).pdf.paperId === h.paperId) { viewer.go(h.page); } else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; } });
+
+    var sc = ui.card(view, { tab: "Summary", tone: "t-2", title: "요약", wide: true });
+    sc.el.classList.add("lit-sum-card");
+    var sumTools = el("div", "lit-sum-tools");
+    sumTools.appendChild(jsonButton(p, function () { return status; }));
+    sc.body.appendChild(sumTools);
+    sum = summaryPanel(sc.body, p);
+
     var word = wordButton("Word로 저장", function () {
       var paper = bar.current();
       if (!paper) { throw new Error("먼저 논문을 고르세요."); }
@@ -736,25 +880,50 @@
       if (hs.length) { blocks.push({ kind: "h2", runs: "모은 문장 (" + hs.length + ")" }); blocks = blocks.concat(hlBlocks(p, hs)); }
       return blocks;
     }, function () { return "선행논문_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
-    var bar = paperBar(view, p, {
-      word: word,
-      pdf: function (f) { openPdf(p, f, bar, viewer); },
-      onChange: function (paper) { if (viewer) { viewer.show(paper); sum.show(paper); } },
-      onHl: function () { if (viewer) { viewer.remark(); } }
+    bar = paperBar(view, p, {
+      list: true, json: false, status: status, word: word,
+      onChange: function (paper) { if (viewer) { viewer.show(paper); sum.show(paper); side.show(paper); } },
+      onHl: function () { if (viewer) { viewer.remark(); side.draw(); } }
     });
-    var split = el("div", "lit-split");
-    view.appendChild(split);
-    var left = ui.card(split, { tab: "PDF", tone: "t-1", title: "전문" });
-    var right = ui.card(split, { tab: "Summary", tone: "t-2", title: "요약" });
-    viewer = pdfViewer(left.body, p);
-    sum = summaryPanel(right.body, p);
     viewer.pane.addEventListener("drop", function (e) {
       e.preventDefault();
       var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) { openPdf(p, f, bar, viewer); }
     });
     var paper = bar.current();
-    viewer.show(paper); sum.show(paper);
+    viewer.show(paper); sum.show(paper); side.show(paper);
+  }
+
+  /* right of the PDF: sentences collected from the current paper, by section */
+  function hlSide(parent, p, onGo) {
+    var chips = el("div", "lit-chips lit-side-chips");
+    var pane = el("div", "lit-pane lit-side-pane");
+    parent.appendChild(chips); parent.appendChild(pane);
+    var cur = null, sec = "";
+    function draw() {
+      clear(chips); clear(pane);
+      if (!cur) { pane.appendChild(ui.empty("논문을 고르거나 PDF를 열면 여기에 모은 문장이 보여요.")); return; }
+      var all = st(p).hl.filter(function (h) { return h.paperId === cur.id; });
+      [""].concat(SECTIONS).forEach(function (s) {
+        var n = s ? all.filter(function (h) { return h.section === s; }).length : all.length;
+        var b = el("button", "chip" + (sec === s ? " active" : ""), s || "전체"); b.type = "button"; b.setAttribute("data-sec", s);
+        b.appendChild(el("span", "chip-n", String(n)));
+        b.addEventListener("click", function () { sec = s; draw(); });
+        chips.appendChild(b);
+      });
+      var xs = all.filter(function (h) { return !sec || h.section === sec; }).sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
+      if (!xs.length) {
+        pane.appendChild(ui.empty(all.length ? "이 묶음에는 아직 문장이 없어요." : "PDF에서 글을 드래그해 [서론 · 방법 · 논의 · 기타]를 누르면 여기에 모여요."));
+        return;
+      }
+      SECTIONS.forEach(function (s) {
+        var ys = xs.filter(function (h) { return h.section === s; });
+        if (!ys.length) { return; }
+        pane.appendChild(el("h3", "lit-h", s + " · " + ys.length));
+        ys.forEach(function (h) { pane.appendChild(hlItem(p, h, { onGo: onGo })); });
+      });
+    }
+    return { show: function (paper) { if (!cur || !paper || cur.id !== paper.id) { sec = ""; } cur = paper; draw(); }, draw: draw };
   }
 
   /* ========== 번역 전문 탭 ========== */
@@ -884,30 +1053,6 @@
         chips.appendChild(b);
       });
     }
-    function itemEl(h) {
-      var paper = paperById(p, h.paperId);
-      var d = el("div", "lit-hl-item"); d.setAttribute("data-id", h.id);
-      d.appendChild(el("div", "lit-hl-text", "“" + h.text + "”"));
-      if (h.orig) { d.appendChild(el("div", "lit-hl-orig", "원문 · " + h.orig)); }
-      d.appendChild(el("div", "lit-hl-cite", apaInText(paper, h.page) + (paper ? "" : " · 지워진 논문")));
-      var meta = el("div", "lit-hl-meta");
-      var ss = el("select", "lit-hl-sec"); ss.setAttribute("aria-label", "묶음 바꾸기");
-      SECTIONS.forEach(function (s) { var o = el("option", "", s); o.value = s; ss.appendChild(o); });
-      ss.value = h.section;
-      ss.addEventListener("change", function () { updateHighlights(p, function (items) { return items.map(function (x) { return x.id === h.id ? Object.assign({}, x, { section: ss.value }) : x; }); }); });
-      var memo = el("input", "lit-hl-memo"); memo.placeholder = "메모 (예: 서론 2문단에 인용)"; memo.value = h.memo || ""; memo.setAttribute("aria-label", "메모");
-      memo.addEventListener("change", function () { updateHighlights(p, function (items) { return items.map(function (x) { return x.id === h.id ? Object.assign({}, x, { memo: memo.value.trim() }) : x; }); }); });
-      var cp = el("button", "icon-btn", "⧉"); cp.type = "button"; cp.title = "인용과 함께 복사";
-      cp.addEventListener("click", function () { H.copyText("“" + h.text + "” " + apaInText(paper, h.page), cp); });
-      var del = el("button", "icon-btn", "×"); del.type = "button"; del.title = "삭제";
-      del.addEventListener("click", function () {
-        if (!window.confirm("이 문장을 모은 문장에서 뺄까요?")) { return; }
-        updateHighlights(p, function (items) { return items.filter(function (x) { return x.id !== h.id; }); });
-      });
-      meta.appendChild(ss); meta.appendChild(memo); meta.appendChild(cp); meta.appendChild(del);
-      d.appendChild(meta);
-      return d;
-    }
     function draw() {
       drawChips();
       clear(list); clear(refs);
@@ -920,7 +1065,7 @@
         var xs = items.filter(function (h) { return h.section === sec; });
         if (!xs.length) { return; }
         list.appendChild(el("h3", "lit-h", sec + " · " + xs.length));
-        xs.forEach(function (h) { list.appendChild(itemEl(h)); });
+        xs.forEach(function (h) { list.appendChild(hlItem(p, h)); });
       });
       var ps = papersOf(items);
       if (ps.length) {
@@ -958,5 +1103,5 @@
   });
 
   App.lit = { PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
-    addHighlight: addHighlight, buildDocx: buildDocx, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
+    addHighlight: addHighlight, parseApa: parseApa, buildDocx: buildDocx, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);
