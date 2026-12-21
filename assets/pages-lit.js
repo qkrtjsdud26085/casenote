@@ -72,7 +72,7 @@
   var S = {};
   function savedZoom(p) { var z = Number(H.safeGet("hds_lit_zoom_" + p)); return z >= 0.5 && z <= 3 ? z : 1; }
   function st(p) {
-    if (!S[p]) { S[p] = { cur: H.safeGet("hds_lit_cur_" + p) || "", pdf: null, papers: [], hl: [], zoom: savedZoom(p), mode: "side" }; }
+    if (!S[p]) { S[p] = { cur: H.safeGet("hds_lit_cur_" + p) || "", pdf: null, papers: [], hl: [], zoom: savedZoom(p), mode: H.safeGet("hds_lit_trmode") === "side" ? "side" : "ko" }; }
     return S[p];
   }
   /* PDFs stay only in this browser: IndexedDB "hds-lit" keeps the last few files so a page change or reload doesn't lose them */
@@ -102,7 +102,8 @@
     return idbReq("readwrite", function (store) { store.put({ name: name, bytes: bytes, savedAt: Date.now() }, pdfKey(p, paperId)); })
       .then(function () {
         return idbReq("readonly", function (store) { return store.getAll ? store.getAllKeys() : null; }).then(function (keys) {
-          if (!keys || keys.length <= IDB_KEEP) { return; }
+          keys = (keys || []).filter(function (k) { return String(k).indexOf("dir:") !== 0; });
+          if (keys.length <= IDB_KEEP) { return; }
           return Promise.all(keys.map(function (k) { return idbReq("readonly", function (st0) { return st0.get(k); }).then(function (v) { return { k: k, t: v && v.savedAt || 0 }; }); }))
             .then(function (xs) {
               xs.sort(function (a, b) { return a.t - b.t; });
@@ -114,6 +115,44 @@
   }
   function recallPdf(p, paperId) {
     return idbReq("readonly", function (store) { return store.get(pdfKey(p, paperId)); }).catch(function () { return null; });
+  }
+  /* 선행연구 폴더 연결 (Chrome · Edge): pick the folder once → a paper's PDF opens by its file name, nothing is uploaded.
+     The folder handle stays in IndexedDB ("dir:<p>"); the browser asks to allow reading again once per visit (one click). */
+  var CAN_FOLDER = !!window.showDirectoryPicker;
+  function getDir(p) { return idbReq("readonly", function (store) { return store.get("dir:" + p); }).catch(function () { return null; }); }
+  function setDir(p, h) { return idbReq("readwrite", function (store) { store.put(h, "dir:" + p); }); }
+  /* look for the file in the folder, then in sub-folders (2 levels) */
+  function findInDir(dir, name, depth) {
+    if (!dir || !name) { return Promise.resolve(null); }
+    return Promise.resolve().then(function () { return dir.getFileHandle(name); }).catch(function () { return null; }).then(function (fh) {
+      if (fh || !(depth > 0) || !dir.values) { return fh; }
+      var subs = [];
+      return (function walk(it) {
+        return it.next().then(function (r) {
+          if (r.done) { return null; }
+          if (r.value && r.value.kind === "directory") { subs.push(r.value); }
+          return walk(it);
+        });
+      })(dir.values()).then(function () {
+        return subs.reduce(function (acc, sub) { return acc.then(function (hit) { return hit || findInDir(sub, name, depth - 1); }); }, Promise.resolve(null));
+      });
+    });
+  }
+  /* returns "granted" | "prompt" | "none"; ask=true (inside a click) asks the browser for read permission */
+  function dirAccess(p, ask) {
+    return getDir(p).then(function (h) {
+      if (!h || !h.queryPermission) { return { state: "none" }; }
+      return h.queryPermission({ mode: "read" }).then(function (st0) {
+        if (st0 === "granted" || !ask) { return { state: st0 === "granted" ? "granted" : "prompt", dir: h }; }
+        return h.requestPermission({ mode: "read" }).then(function (st1) { return { state: st1 === "granted" ? "granted" : "prompt", dir: h }; });
+      });
+    }).catch(function () { return { state: "none" }; });
+  }
+  function fileFromDir(p, name, ask) {
+    return dirAccess(p, ask).then(function (a) {
+      if (a.state !== "granted") { return { state: a.state }; }
+      return findInDir(a.dir, name, 2).then(function (fh) { return fh ? fh.getFile().then(function (f) { return { state: "found", file: f }; }) : { state: "missing", dir: a.dir }; });
+    });
   }
   function forgetPdf(p, paperId) { return idbReq("readwrite", function (store) { store.delete(pdfKey(p, paperId)); }).catch(function () {}); }
   function openDoc(bytes) {
@@ -659,7 +698,8 @@
   }
 
   /* ---------- PDF viewer ---------- */
-  function pdfViewer(parent, p) {
+  function pdfViewer(parent, p, opts) {
+    opts = opts || {};
     var tools = el("div", "lit-pdf-tools");
     var info = el("span", "count lit-pdf-info", "");
     var zo = el("button", "tool-btn", "−"), zi = el("button", "tool-btn", "+");
@@ -709,6 +749,7 @@
       if (document.activeElement !== pin) { pin.value = String(curPage); }
       ptot.textContent = "/ " + N + "쪽" + (off > 0 ? " · 논문 p. " + (curPage + off) : "");
       prev.disabled = curPage <= 1; next.disabled = curPage >= N;
+      if (opts.onPage) { opts.onPage(curPage); }
     }
     function goPage(n, frac) {
       var pg = pages.querySelector(".lit-page[data-page='" + n + "']");
@@ -760,9 +801,31 @@
       nav.hidden = true; curPage = 1;
       var d = el("div", "pdfs-drop lit-drop");
       d.appendChild(el("strong", "", msg || "PDF를 여기에 끌어다 놓거나 [PDF 열기]를 누르세요"));
-      d.appendChild(el("span", "hint", "PDF는 어디에도 올리지 않고 이 브라우저 안에만 기억해 둬요(최근 " + IDB_KEEP + "편). 다른 컴퓨터나 브라우저에서는 한 번 다시 열어 주세요."));
+      d.appendChild(el("span", "hint", CAN_FOLDER ? "선행연구 폴더를 한 번 연결해 두면 논문을 고를 때 PDF가 저절로 열려요. PDF는 어디에도 올리지 않아요." : "PDF는 어디에도 올리지 않고 이 브라우저 안에만 기억해 둬요(최근 " + IDB_KEEP + "편). 다른 컴퓨터나 브라우저에서는 한 번 다시 열어 주세요."));
+      dropAct = el("div", "lit-drop-act");
+      d.appendChild(dropAct);
       pages.appendChild(d);
       info.textContent = "";
+    }
+    var dropAct = null;
+    function dropButton(label, fn) {
+      if (!dropAct || !document.body.contains(dropAct)) { return; }
+      clear(dropAct);
+      var b = el("button", "tool-btn lit-folder-open", label); b.type = "button";
+      b.addEventListener("click", fn);
+      dropAct.appendChild(b);
+    }
+    /* no remembered copy → look in the connected 선행연구 folder (ask=true only from a click) */
+    function fromFolder(paper, ask) {
+      if (!CAN_FOLDER || !paper || !paper.file || !opts.openFile) { return Promise.resolve(); }
+      var want = paper.id;
+      return fileFromDir(p, paper.file, ask).then(function (r) {
+        if (st(p).cur !== want || (st(p).pdf && st(p).pdf.paperId === want)) { return; }
+        if (r.state === "found") { info.textContent = "선행연구 폴더에서 여는 중…"; return opts.openFile(r.file); }
+        if (r.state === "prompt") { dropButton("📁 선행연구 폴더에서 열기", function () { fromFolder(paper, true); }); }
+        else if (r.state === "none" && opts.connect) { dropButton("📁 선행연구 폴더 연결", function () { opts.connect(); }); }
+        else if (r.state === "missing") { dropButton("📁 폴더에 '" + paper.file + "'이(가) 없어요 · 다른 폴더 연결", function () { opts.connect(); }); }
+      }).catch(function (e) { console.warn("pdf folder", e && e.message); });
     }
     function markPage(pg) {
       var tl = pg.querySelector(".textLayer"); if (!tl) { return; }
@@ -885,7 +948,8 @@
         /* the PDF I opened before is kept in this browser → open it again by itself */
         var want = paper.id;
         recallPdf(p, want).then(function (rec) {
-          if (!rec || !rec.bytes || st(p).cur !== want || (st(p).pdf && st(p).pdf.paperId === want)) { return; }
+          if (st(p).cur !== want || (st(p).pdf && st(p).pdf.paperId === want)) { return; }
+          if (!rec || !rec.bytes) { return fromFolder(paper, false); }
           info.textContent = "지난번 PDF를 다시 여는 중…";
           return openDoc(rec.bytes).then(function (doc) {
             if (st(p).cur !== want) { return; }
@@ -896,6 +960,8 @@
       },
       remark: function () { Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), markPage); },
       go: function (n) { return goPage(n); },
+      page: function () { return st(p).pdf ? curPage : 0; },
+      retry: function (paper) { if (paper && !(st(p).pdf && st(p).pdf.paperId === paper.id)) { return fromFolder(paper, true); } },
       layout: layout
     };
   }
@@ -992,21 +1058,9 @@
     };
   }
 
-  /* ========== 분석 탭 ==========
-     [분석 | 번역 전문 | 모은 문장 ……… PDF 열기]
-     PDF 전문 | 이 논문에서 모은 문장
-     요약 (+ 요약 불러오기)
-     논문 목록 (10줄 미리 보기 · 서지 정보 · Word로 저장) */
-  function renderAnalysis(view, p) {
-    tabsFor(view, p, "an");
-    var viewer, sum, side, bar;
-    var tabsNav = view.querySelector(".page-tabs:last-of-type") || view.lastElementChild;
-    var pdfIn = el("input"); pdfIn.type = "file"; pdfIn.accept = "application/pdf,.pdf"; pdfIn.hidden = true; pdfIn.className = "lit-pdf-input";
-    var pdfBtn = el("button", "lit-open-hand", "PDF 열기"); pdfBtn.type = "button"; pdfBtn.title = "내 컴퓨터의 PDF 열기 (이 브라우저 안에서만 열려요)";
-    pdfBtn.addEventListener("click", function () { pdfIn.click(); });
-    pdfIn.addEventListener("change", function () { var f = pdfIn.files && pdfIn.files[0]; if (f) { openPdf(p, f, bar, viewer); } pdfIn.value = ""; });
+  /* tab bar tools shared by 분석 · 번역 전문: [가− 100% 가+] (text outside the PDF) · [📁 폴더] · [PDF 열기] */
+  function pageControls(view, p, tabsNav, getBar, getViewer) {
     tabsNav.classList.add("lit-tabs");
-    /* text size for everything on this page except the PDF itself (the PDF has its own − / +) */
     var fsBox = el("span", "lit-fs-ctl");
     var fsDown = el("button", "tool-btn lit-fs-down", "가−"), fsUp = el("button", "tool-btn lit-fs-up", "가+");
     fsDown.type = fsUp.type = "button"; fsDown.setAttribute("aria-label", "글씨 작게"); fsUp.setAttribute("aria-label", "글씨 크게");
@@ -1024,7 +1078,56 @@
     fsDown.addEventListener("click", function () { fs = applyFs(fs - 0.1); });
     fsUp.addEventListener("click", function () { fs = applyFs(fs + 0.1); });
     tabsNav.appendChild(fsBox);
+
+    function openFile(f) { return openPdf(p, f, getBar(), getViewer()); }
+    var pdfIn = el("input"); pdfIn.type = "file"; pdfIn.accept = "application/pdf,.pdf"; pdfIn.hidden = true; pdfIn.className = "lit-pdf-input";
+    pdfIn.addEventListener("change", function () { var f = pdfIn.files && pdfIn.files[0]; if (f) { openFile(f); } pdfIn.value = ""; });
+    var folderBtn = null;
+    function drawFolder() {
+      if (!folderBtn) { return; }
+      getDir(p).then(function (h) {
+        folderBtn.textContent = h ? "📁 " + h.name : "📁 폴더 연결";
+        folderBtn.title = h ? "연결한 선행연구 폴더: " + h.name + " (누르면 다른 폴더로 바꿔요)" : "선행연구 폴더를 한 번 연결하면 논문을 고를 때 PDF가 저절로 열려요 (어디에도 올리지 않아요)";
+      });
+    }
+    function connect() {
+      return window.showDirectoryPicker({ id: "hds-lit-" + p, mode: "read" }).then(function (h) {
+        return setDir(p, h).then(function () {
+          drawFolder();
+          var bar = getBar(), v = getViewer();
+          if (bar && v && bar.current()) { return v.retry(bar.current()); }
+        });
+      }).catch(function (e) { if (e && e.name !== "AbortError") { window.alert("폴더를 연결하지 못했어요: " + e.message); } });
+    }
+    if (CAN_FOLDER) {
+      folderBtn = el("button", "tool-btn lit-folder-btn", "📁 폴더 연결"); folderBtn.type = "button";
+      folderBtn.addEventListener("click", connect);
+      tabsNav.appendChild(folderBtn);
+      drawFolder();
+    }
+    var pdfBtn = el("button", "lit-open-hand", "PDF 열기"); pdfBtn.type = "button"; pdfBtn.title = "내 컴퓨터의 PDF 열기 (이 브라우저 안에서만 열려요)";
+    pdfBtn.addEventListener("click", function () {
+      if (!window.showOpenFilePicker) { pdfIn.click(); return; }
+      /* start in the connected 선행연구 folder */
+      getDir(p).then(function (h) {
+        return window.showOpenFilePicker({ id: "hds-lit-pdf-" + p, startIn: h || "documents", types: [{ description: "PDF", accept: { "application/pdf": [".pdf"] } }] });
+      }).then(function (hs) { return hs[0].getFile(); }).then(openFile)
+        .catch(function (e) { if (!e || e.name !== "AbortError") { pdfIn.click(); } });
+    });
     tabsNav.appendChild(pdfBtn); tabsNav.appendChild(pdfIn);
+    return { openFile: openFile, connect: CAN_FOLDER ? connect : null };
+  }
+
+  /* ========== 분석 탭 ==========
+     [분석 | 번역 전문 | 모은 문장 ……… PDF 열기]
+     PDF 전문 | 이 논문에서 모은 문장
+     요약 (+ 요약 불러오기)
+     논문 목록 (10줄 미리 보기 · 서지 정보 · Word로 저장) */
+  function renderAnalysis(view, p) {
+    tabsFor(view, p, "an");
+    var viewer, sum, side, bar;
+    var tabsNav = view.querySelector(".page-tabs:last-of-type") || view.lastElementChild;
+    var ctl = pageControls(view, p, tabsNav, function () { return bar; }, function () { return viewer; });
 
     var head = el("div", "lit-head lit-fs");
     view.appendChild(head);
@@ -1064,7 +1167,7 @@
     var status = el("p", "hint lit-status");
     left.body.appendChild(status);
     var right = ui.card(split, { tab: "Highlights", tone: "t-2", title: "모은 문장" });
-    viewer = pdfViewer(left.body, p);
+    viewer = pdfViewer(left.body, p, { openFile: ctl.openFile, connect: ctl.connect });
     side = hlSide(right.body, p, function (h) { if (st(p).pdf && st(p).pdf.paperId === h.paperId) { viewer.go(h.page); } else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; } });
 
     var sc = ui.card(view, { tab: "Summary", tone: "t-2", title: "요약", wide: true });
@@ -1147,10 +1250,16 @@
     return { show: function (paper) { if (!cur || !paper || cur.id !== paper.id) { sec = ""; } cur = paper; draw(); }, draw: draw };
   }
 
-  /* ========== 번역 전문 탭 ========== */
+  /* ========== 번역 전문 탭 ==========
+     [분석 | 번역 전문 | 모은 문장 ……… 가− 가+ · 📁 · PDF 열기]
+     논문 고르기
+     PDF 원문 (크게 보기 · 확대) | 그 쪽 번역 (번역만 / 원문 + 번역, PDF 따라가기) — 어디서 드래그해도 모은 문장에 저장 */
   function renderTranslation(view, p) {
     tabsFor(view, p, "tr");
-    var data = null, cur = null, unwatch = null;
+    var data = null, cur = null, unwatch = null, viewer = null, pdfPage = 0;
+    var follow = H.safeGet("hds_lit_follow") !== "0";
+    var tabsNav = view.querySelector(".page-tabs:last-of-type") || view.lastElementChild;
+    var ctl = pageControls(view, p, tabsNav, function () { return bar; }, function () { return viewer; });
     var word = wordButton("Word로 저장", function () {
       var paper = bar.current();
       var tr = data && data.translation;
@@ -1165,23 +1274,35 @@
       return blocks;
     }, function () { return "번역_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
     var bar = paperBar(view, p, { word: word, onChange: function (paper) { show(paper); } });
-    var c = ui.card(view, { tab: "Translation", tone: "t-2", title: "번역 전문", wide: true });
+
+    var split = el("div", "lit-split lit-tr-split");
+    view.appendChild(split);
+    var left = ui.card(split, { tab: "PDF", tone: "t-1", title: "원문" });
+    var status = el("p", "hint lit-status");
+    left.body.appendChild(status);
+    var c = ui.card(split, { tab: "Translation", tone: "t-2", title: "번역" });
+    c.el.classList.add("lit-tr-card");
+    var trTools = el("div", "lit-tr-tools");
     var modes = el("div", "lit-modes");
-    [["side", "나란히"], ["ko", "번역만"]].forEach(function (m) {
-      var b = el("button", "chip" + (st(p).mode === m[0] ? " active" : ""), m[1]); b.type = "button"; b.setAttribute("data-mode", m[0]);
-      b.addEventListener("click", function () {
-        st(p).mode = m[0];
-        Array.prototype.forEach.call(modes.children, function (x) { x.classList.toggle("active", x === b); });
+    [["ko", "번역만"], ["side", "원문 + 번역"]].forEach(function (m) {
+      var b0 = el("button", "chip" + (st(p).mode === m[0] ? " active" : ""), m[1]); b0.type = "button"; b0.setAttribute("data-mode", m[0]);
+      b0.addEventListener("click", function () {
+        st(p).mode = m[0]; H.safeSet("hds_lit_trmode", m[0]);
+        Array.prototype.forEach.call(modes.children, function (x) { x.classList.toggle("active", x === b0); });
         draw();
       });
-      modes.appendChild(b);
+      modes.appendChild(b0);
     });
-    c.body.appendChild(modes);
-    c.body.appendChild(el("p", "hint", "번역문이나 원문에서 드래그해도 모을 수 있어요. 번역문에서 고르면 원문 문단도 같이 저장돼요."));
+    var fol = el("button", "chip lit-follow" + (follow ? " active" : ""), "PDF 따라가기"); fol.type = "button";
+    fol.title = "PDF를 넘기면 번역도 같은 쪽으로 따라가요";
+    fol.addEventListener("click", function () { follow = !follow; H.safeSet("hds_lit_follow", follow ? "1" : "0"); fol.classList.toggle("active", follow); syncPage(true); });
+    trTools.appendChild(modes); trTools.appendChild(fol);
+    c.body.appendChild(trTools);
     var pane = el("div", "lit-pane lit-tr-pane");
-    var list = el("div", "lit-tr");
+    var list = el("div", "lit-tr lit-fs");
     pane.appendChild(list);
     c.body.appendChild(pane);
+    c.body.appendChild(el("p", "hint lit-tr-hint", "문단을 누르면 PDF의 그 쪽으로 가요. 원문 · 번역 어디서 드래그해도 모은 문장에 저장돼요(번역문에서 고르면 원문 문단도 같이)."));
     selectionSaver(pane, p, function (node) {
       var row = node.closest && node.closest(".lit-tr-row");
       if (!row || !cur) { return null; }
@@ -1189,9 +1310,19 @@
       var inKo = !!(node.closest && node.closest(".lit-tr-ko"));
       return { paperId: cur.id, page: t.page || null, orig: inKo ? (t.en || "") : "" };
     });
+    viewer = pdfViewer(left.body, p, {
+      openFile: ctl.openFile, connect: ctl.connect,
+      onPage: function (n) { if (n !== pdfPage) { pdfPage = n; syncPage(false); } }
+    });
+    viewer.pane.addEventListener("drop", function (e) {
+      e.preventDefault();
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) { ctl.openFile(f); }
+    });
+
     function draw() {
       clear(list);
-      list.className = "lit-tr" + (st(p).mode === "ko" ? " ko-only" : "");
+      list.className = "lit-tr lit-fs" + (st(p).mode === "ko" ? " ko-only" : "");
       var tr = data && data.translation;
       if (!cur) { list.appendChild(ui.empty("논문을 고르세요.")); return; }
       if (!tr || !tr.length) {
@@ -1200,14 +1331,35 @@
       }
       var lastPage = null;
       tr.forEach(function (t, i) {
-        if (t.page && t.page !== lastPage) { list.appendChild(el("div", "lit-tr-page", "PDF " + t.page + "쪽")); lastPage = t.page; }
+        if (t.page && t.page !== lastPage) {
+          var ph = el("div", "lit-tr-page", "PDF " + t.page + "쪽"); ph.setAttribute("data-page", t.page);
+          list.appendChild(ph); lastPage = t.page;
+        }
         var row = el("div", "lit-tr-row"); row.setAttribute("data-i", i);
-        row.appendChild(el("div", "lit-tr-en", t.en || ""));
+        if (t.page) { row.setAttribute("data-page", t.page); }
         row.appendChild(el("div", "lit-tr-ko", t.ko || ""));
+        row.appendChild(el("div", "lit-tr-en", t.en || ""));
+        row.addEventListener("click", function () {
+          var s0 = window.getSelection && window.getSelection();
+          if (s0 && !s0.isCollapsed) { return; }
+          if (t.page && st(p).pdf && cur && st(p).pdf.paperId === cur.id) { viewer.go(t.page); }
+        });
         list.appendChild(row);
       });
+      syncPage(true);
+    }
+    /* mark the rows of the PDF page I'm on; when 따라가기 is on, scroll the translation to that page */
+    function syncPage(scroll) {
+      var n = st(p).pdf && cur && st(p).pdf.paperId === cur.id ? pdfPage : 0;
+      Array.prototype.forEach.call(list.querySelectorAll(".lit-tr-row"), function (r) { r.classList.toggle("cur", !!n && Number(r.getAttribute("data-page")) === n); });
+      if (!follow || !n) { return; }
+      var heads = list.querySelectorAll(".lit-tr-page"), target = null;
+      Array.prototype.forEach.call(heads, function (h) { if (Number(h.getAttribute("data-page")) <= n) { target = h; } });
+      if (target) { pane.scrollTop = target.offsetTop - list.offsetTop; }
+      else if (scroll) { pane.scrollTop = 0; }
     }
     function show(paper) {
+      if (viewer) { viewer.show(paper); }
       if (cur && paper && cur.id === paper.id) { cur = paper; return; }
       cur = paper; data = null;
       if (unwatch) { unwatch(); App.unsubs = App.unsubs.filter(function (u) { return u !== unwatch; }); unwatch = null; }
@@ -1323,6 +1475,6 @@
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
-  App.lit = { PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
+  App.lit = { findInDir: findInDir, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
     addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { st(p).pdf = null; }, buildDocx: buildDocx, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);

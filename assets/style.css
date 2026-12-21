@@ -1412,10 +1412,17 @@ body.lit-full-open { overflow: hidden; }
 .lit-modes { display: flex; gap: 6px; margin-bottom: 8px; }
 .lit-tr-pane { padding: 4px 14px 14px; background: var(--surface); }
 .lit-tr-page { font-family: var(--font-mono); font-size: 0.68rem; color: var(--ink-soft); margin: 14px 0 4px; }
-.lit-tr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 8px 0; border-top: 1px dashed var(--line); font-size: 0.86rem; line-height: 1.7; }
-.lit-tr-en { color: var(--ink-soft); font-family: var(--font-display); }
-.lit-tr.ko-only .lit-tr-row { grid-template-columns: minmax(0, 1fr); }
+.lit-tr-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px; border-top: 1px dashed var(--line); border-left: 3px solid transparent; font-size: 0.9rem; line-height: 1.75; cursor: pointer; }
+.lit-tr-row:hover { background: rgba(var(--shadow-rgb), 0.04); }
+.lit-tr-row.cur { border-left-color: var(--accent-2); background: rgba(63, 97, 82, 0.08); }
+.lit-tr-en { color: var(--ink-soft); font-family: var(--font-display); font-size: 0.8rem; line-height: 1.6; }
 .lit-tr.ko-only .lit-tr-en { display: none; }
+.lit-tr-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.lit-tr-tools .lit-modes { margin-bottom: 0; }
+.lit-tr-hint { margin-top: 8px; }
+.lit-drop-act { margin-top: 10px; }
+.lit-folder-btn { margin-left: 14px; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lit-folder-btn + .lit-open-hand { margin-left: 8px; }
 .lit-hl-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .lit-q { flex: 1 1 200px; min-width: 0; }
 .lit-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -1433,7 +1440,6 @@ body.lit-full-open { overflow: hidden; }
 @media (max-width: 900px) {
   .lit-split { grid-template-columns: minmax(0, 1fr); }
   .lit-pane { height: 70vh; }
-  .lit-tr-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 .lit-pdf-tools { flex-wrap: wrap; }
 .lit-pg-nav { display: flex; align-items: center; gap: 4px; margin: 0 6px 0 0; }

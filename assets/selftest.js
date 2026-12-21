@@ -1025,10 +1025,15 @@
     $("#view .lit-info-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
     ok("lit apa paste saved", /psychometric assessment of the indirect aggression scales$/.test(((window.__MOCK_STORE["research/lit_ias"] || {}).papers || [])[0].title) && $("#view .lit-info").hidden, JSON.stringify((window.__MOCK_STORE["research/lit_ias"] || {}).papers));
     await go("lit-ias-tr"); await sleep(150);
-    ok("lit translation", $$("#view .lit-tr-row").length === 2 && $$("#view .lit-tr-page").length === 2 && /문항은 묶였다/.test($("#view .lit-tr").textContent));
-    $$("#view .lit-modes .chip")[1].click(); await sleep(30);
-    ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only"));
+    ok("lit translation", $$("#view .lit-tr-row").length === 2 && $$("#view .lit-tr-page").length === 2 && /문항은 묶였다/.test($("#view .lit-tr").textContent) && !!$("#view .lit-tr-split .lit-pdf-pane") && !!$("#view .page-tabs .lit-open-hand"));
     $$("#view .lit-modes .chip")[0].click(); await sleep(30);
+    ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only") && $$("#view .lit-modes .chip")[0].textContent === "번역만");
+    $$("#view .lit-modes .chip")[1].click(); await sleep(30);
+    ok("lit translation with original", !$("#view .lit-tr").classList.contains("ko-only") && /Items were grouped/.test($("#view .lit-tr").textContent));
+    var fakeDir = function (name, kids) { return { kind: "directory", name: name, getFileHandle: function (n) { var k = kids.filter(function (x) { return x.kind === "file" && x.name === n; })[0]; return k ? Promise.resolve(k) : Promise.reject(new Error("NotFound")); }, values: function () { var i = 0; return { next: function () { return Promise.resolve(i < kids.length ? { done: false, value: kids[i++] } : { done: true }); } }; } }; };
+    var fdir = fakeDir("선행연구", [{ kind: "file", name: "a.pdf" }, fakeDir("2024", [fakeDir("IAS", [{ kind: "file", name: "Forrest2005.pdf" }])])]);
+    var fhit = await L.findInDir(fdir, "Forrest2005.pdf", 2), fmiss = await L.findInDir(fdir, "none.pdf", 2);
+    ok("lit folder finds pdf in sub-folders", !!fhit && fhit.name === "Forrest2005.pdf" && fmiss === null);
     await go("lit-ias-hl"); await sleep(150);
     ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales”" && $("#view .lit-hl-cite").textContent === "(Forrest et al., 2005, p. 87)" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
     ok("lit chips", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|"));
@@ -1105,6 +1110,11 @@
           var cv3 = $("#view .lit-page canvas");
           ok("lit sharp canvas", cv3 && cv3.width >= 2 * parseFloat(cv3.style.width) - 1, cv3 && (cv3.width + " / " + cv3.style.width));
           ok("lit no drag hint", !/글을 드래그하면/.test($("#view .lit-status").textContent), $("#view .lit-status").textContent);
+          await go("lit-ias-tr");
+          for (var tw = 0; tw < 100 && !$("#view .lit-tr-split .lit-page canvas"); tw++) { await sleep(100); }
+          ok("lit translation shows pdf", $$("#view .lit-tr-split .lit-page").length === 3 && $$("#view .lit-tr-row").length === 2, $$("#view .lit-tr-split .lit-page").length + " pages");
+          $$("#view .lit-tr-row")[0].click(); await sleep(150);
+          ok("lit translation row → pdf page", $("#view .lit-pg-in").value === "1" && $$("#view .lit-tr-row")[0].classList.contains("cur") && !$$("#view .lit-tr-row")[1].classList.contains("cur"), $("#view .lit-pg-in").value);
         }
       }
     }
