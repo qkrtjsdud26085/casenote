@@ -1084,7 +1084,10 @@
           var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(rg);
           $("#view .lit-pdf-pane").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await sleep(60);
           ok("lit pop shows", !$("#view .lit-pop").hidden);
-          $$("#view .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "서론"; })[0].click(); await sleep(150);
+          var saveChip = $$("#view .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "서론"; })[0];
+          saveChip.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+          saveChip.click(); await sleep(150);
+          ok("lit pop closes after save", $("#view .lit-pop").hidden && window.getSelection().isCollapsed);
           var hls = (window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [];
           ok("lit drag saves", hls.length === 2 && hls[1].section === "서론" && hls[1].page === 1 && /Indirect aggression page 1/.test(hls[1].text) && hls[1].paperId === litId, JSON.stringify(hls[1]));
           await sleep(100);
@@ -1115,6 +1118,42 @@
           ok("lit translation shows pdf", $$("#view .lit-tr-split .lit-page").length === 3 && $$("#view .lit-tr-row").length === 2, $$("#view .lit-tr-split .lit-page").length + " pages");
           $$("#view .lit-tr-row")[0].click(); await sleep(150);
           ok("lit translation row → pdf page", $("#view .lit-pg-in").value === "1" && $$("#view .lit-tr-row")[0].classList.contains("cur") && !$$("#view .lit-tr-row")[1].classList.contains("cur"), $("#view .lit-pg-in").value);
+          /* 그림 · 표 캡처: drag a box on page 1 → save to 방법 */
+          $("#view .lit-cap-btn").click(); await sleep(30);
+          ok("lit capture mode", $("#view .lit-pdf-pane").classList.contains("lit-capturing") && $("#view .lit-cap-btn").getAttribute("aria-pressed") === "true");
+          var cpg = $("#view .lit-page[data-page='1']"), crc = cpg.getBoundingClientRect();
+          cpg.querySelector("canvas").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, clientX: crc.left + 20, clientY: crc.top + 20 }));
+          document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: crc.left + 160, clientY: crc.top + 90 }));
+          document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: crc.left + 160, clientY: crc.top + 90 }));
+          await sleep(50);
+          var cpop = $("#view .lit-cap-pop");
+          ok("lit capture popup", !!cpop && !!$("#view .lit-cap-box") && Math.round($("#view .lit-cap-box").offsetWidth) >= 138, cpop ? "box " + $("#view .lit-cap-box").offsetWidth : "no popup");
+          if (cpop) {
+            cpop.querySelector(".lit-cap-name").value = "Table 1 문항";
+            cpop.querySelector(".chip[data-sec='방법']").click();
+            for (var cw = 0; cw < 30 && !((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).some(function (x) { return x.fig; }); cw++) { await sleep(50); }
+            var fitem = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).filter(function (x) { return x.fig; })[0];
+            var fdoc = fitem && window.__MOCK_STORE["research/lit_ias_fig_" + fitem.figId];
+            ok("lit capture saved", !!fitem && fitem.text === "Table 1 문항" && fitem.section === "방법" && fitem.page === 1 && !!fdoc && /^data:image\/(png|jpeg);base64,/.test(fdoc.img) && fdoc.img.length < 700000 && !$("#view .lit-cap-pop") && !$("#view .lit-pdf-pane").classList.contains("lit-capturing"), JSON.stringify(fitem));
+            var fz = await JSZip.loadAsync(await L.buildDocx([{ kind: "p", runs: "x" }, { kind: "image", img: fdoc.img, w: 140, h: 70 }]));
+            var fxml = await fz.file("word/document.xml").async("string"), frels = await fz.file("word/_rels/document.xml.rels").async("string"), fct = await fz.file("[Content_Types].xml").async("string");
+            ok("lit docx image", !!(fz.file("word/media/image1.png") || fz.file("word/media/image1.jpeg")) && /r:embed="rIdImg1"/.test(fxml) && /Id="rIdImg1"/.test(frels) && /Extension="png"/.test(fct), fxml.slice(0, 120));
+            await go("lit-ias-hl");
+            for (var cw2 = 0; cw2 < 30 && !(($("#view .lit-hl-fig img") || {}).src || "").length; cw2++) { await sleep(50); }
+            ok("lit capture in 모은 문장", !!$("#view .lit-hl-fig") && /^data:image/.test(($("#view .lit-hl-fig img") || {}).src || "") && /Table 1 문항/.test($("#view .lit-hl-fig").textContent), $("#view .lit-hl-list").textContent.slice(0, 120));
+            var nAll = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).length;
+            ok("lit hl chips count figure", $$("#view .lit-chips .chip")[0].textContent === "전체" + nAll, $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") + " / " + nAll);
+            /* a save that redraws the list keeps the cursor (and what I typed) in the memo box I'm in */
+            var mItems = $$("#view .lit-hl-item"), lastId = mItems[mItems.length - 1].getAttribute("data-id");
+            var mBox = mItems[mItems.length - 1].querySelector(".lit-hl-memo");
+            mBox.focus(); mBox.value = "아직 저장 안 한 메모";
+            var sel0 = mItems[0].querySelector(".lit-hl-sec"); sel0.value = sel0.value === "기타" ? "논의" : "기타"; sel0.dispatchEvent(new Event("change", { bubbles: true }));
+            await sleep(250);
+            var aEl = document.activeElement;
+            ok("lit memo keeps focus after redraw", aEl && aEl.classList.contains("lit-hl-memo") && aEl.closest(".lit-hl-item").getAttribute("data-id") === lastId && aEl.value === "아직 저장 안 한 메모" && aEl !== mBox, aEl ? aEl.className + " / " + aEl.value : "none");
+            aEl.blur(); await sleep(250);
+            ok("lit memo saved after redraw", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).some(function (x) { return x.id === lastId && x.memo === "아직 저장 안 한 메모"; }));
+          }
         }
       }
     }

@@ -1495,3 +1495,16 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-head-src .hint { margin: 0 0 0 6px; display: inline; }
 .lit-head-doi { color: var(--accent-2-strong); }
 .lit-side-in { padding-bottom: 8px; }
+/* 선행 논문 분석 · 그림 · 표 캡처 */
+.lit-cap-btn { flex: none; }
+.lit-cap-btn[aria-pressed="true"] { border-color: var(--accent-2); color: var(--accent-2-strong); background: rgba(63, 97, 82, 0.08); }
+.lit-capturing .lit-page { cursor: crosshair; }
+.lit-capturing .textLayer { pointer-events: none; user-select: none; }
+.lit-cap-box { position: absolute; z-index: 4; border: 2px dashed var(--accent-2); background: rgba(63, 97, 82, 0.1); pointer-events: none; }
+.lit-cap-pop { flex-direction: column; align-items: stretch; gap: 6px; min-width: 260px; }
+.lit-cap-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.lit-cap-name { width: 100%; font-size: 0.82rem; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.lit-fig-thumb { display: block; margin: 6px 0 2px; padding: 4px; max-width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: zoom-in; }
+.lit-fig-thumb img { display: block; max-width: 100%; max-height: 170px; object-fit: contain; }
+.lit-hl-fig.big .lit-fig-thumb { cursor: zoom-out; }
+.lit-hl-fig.big .lit-fig-thumb img { max-height: none; }
