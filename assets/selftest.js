@@ -1153,6 +1153,26 @@
             ok("lit memo keeps focus after redraw", aEl && aEl.classList.contains("lit-hl-memo") && aEl.closest(".lit-hl-item").getAttribute("data-id") === lastId && aEl.value === "아직 저장 안 한 메모" && aEl !== mBox, aEl ? aEl.className + " / " + aEl.value : "none");
             aEl.blur(); await sleep(250);
             ok("lit memo saved after redraw", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).some(function (x) { return x.id === lastId && x.memo === "아직 저장 안 한 메모"; }));
+            /* [＋ 이어서]: a sentence cut by a page break — drag page 1, keep it, drag page 2 → one saved sentence on page 1 */
+            await go("lit-ias");
+            for (var cw3 = 0; cw3 < 60 && !$("#view .lit-page[data-page='1'] .textLayer span"); cw3++) { await sleep(100); }
+            var dragSpan = async function (n) {
+              var sp = $("#view .lit-page[data-page='" + n + "'] .textLayer span");
+              var rg2 = document.createRange(); rg2.selectNodeContents(sp);
+              var sl2 = window.getSelection(); sl2.removeAllRanges(); sl2.addRange(rg2);
+              $("#view .lit-pdf-pane").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await sleep(60);
+            };
+            await dragSpan(1);
+            $("#view .lit-pop .lit-pop-more").click(); await sleep(40);
+            ok("lit carry keeps first part", $("#view .lit-pop").hidden && !$("#view .lit-pdf-pane .lit-carry").hidden && /이어 붙이는 중 \(1부분\)/.test($("#view .lit-pdf-pane .lit-carry").textContent) && window.getSelection().isCollapsed, $("#view .lit-pdf-pane .lit-carry").textContent);
+            var pg2In = $("#view .lit-pg-in"); pg2In.value = "2"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+            for (var cw4 = 0; cw4 < 60 && !$("#view .lit-page[data-page='2'] .textLayer span"); cw4++) { await sleep(100); }
+            await dragSpan(2);
+            ok("lit carry joins next drag", !$("#view .lit-pop").hidden && /이어 붙인 문장 저장/.test($("#view .lit-pop .lit-pop-label").textContent));
+            var nBefore = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).length;
+            $$("#view .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "논의"; })[0].click(); await sleep(200);
+            var hAll = (window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [], hJoined = hAll[hAll.length - 1];
+            ok("lit carry saves one sentence", hAll.length === nBefore + 1 && /page 1.*page 2/.test(hJoined.text) && hJoined.page === 1 && hJoined.section === "논의" && $("#view .lit-pdf-pane .lit-carry").hidden, JSON.stringify(hJoined));
           }
         }
       }

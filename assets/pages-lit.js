@@ -765,21 +765,55 @@
   /* ---------- selection → save popup (PDF text and translation text) ---------- */
   function selectionSaver(pane, p, getContext) {
     var pop = el("div", "lit-pop"); pop.hidden = true;
-    pop.appendChild(el("span", "lit-pop-label", "이 문장 저장 →"));
+    var popLabel = el("span", "lit-pop-label", "이 문장 저장 →");
+    pop.appendChild(popLabel);
     var pending = null;
+    /* [＋ 이어서]: a sentence cut by a page or column break — keep this part, drag the rest, both are saved as one */
+    var carry = null;
+    var carryBar = el("div", "lit-carry"); carryBar.hidden = true;
+    var carryText = el("span", "lit-carry-text", "");
+    var carryX = el("button", "lit-pop-x", "×"); carryX.type = "button"; carryX.setAttribute("aria-label", "이어 붙이기 그만두기"); carryX.title = "이어 붙이기 그만두기";
+    carryX.addEventListener("click", function () { setCarry(null); });
+    var carryIn = el("div", "lit-carry-in");
+    carryIn.appendChild(carryText); carryIn.appendChild(carryX); carryBar.appendChild(carryIn);
+    pane.insertBefore(carryBar, pane.firstChild);
+    function setCarry(c) {
+      carry = c;
+      carryBar.hidden = !c;
+      popLabel.textContent = c ? "이어 붙인 문장 저장 →" : "이 문장 저장 →";
+      if (c) { var tail = c.text.length > 40 ? "…" + c.text.slice(-40) : c.text; carryText.textContent = "이어 붙이는 중 (" + c.parts + "부분) · “" + tail + "” → 나머지를 드래그하세요"; }
+    }
+    function joinText(a, b) {
+      a = String(a || ""); b = String(b || "");
+      if (!a) { return b; }
+      if (!b) { return a; }
+      if (/[A-Za-z]-$/.test(a) && /^[a-z]/.test(b)) { return a.slice(0, -1) + b; }
+      return tidy(a + " " + b);
+    }
+    function clearSel() { var s = window.getSelection && window.getSelection(); if (s) { s.removeAllRanges(); } }
     SECTIONS.forEach(function (sec) {
       var b = el("button", "chip", sec); b.type = "button"; b.setAttribute("data-sec", sec);
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
       b.addEventListener("click", function () {
         if (!pending) { return; }
         var h = Object.assign({ section: sec }, pending);
-        pending = null; pop.hidden = true;
+        pending = null; pop.hidden = true; setCarry(null);
         /* clear the selection right away, so the popup doesn't pop back up while saving */
-        var s = window.getSelection && window.getSelection(); if (s) { s.removeAllRanges(); }
+        clearSel();
         addHighlight(p, h);
       });
       pop.appendChild(b);
     });
+    var more = el("button", "chip lit-pop-more", "＋ 이어서"); more.type = "button";
+    more.title = "문장이 다음 쪽 · 다음 단으로 넘어갈 때: 이 부분을 기억해 두고, 나머지를 드래그하면 한 문장으로 저장해요";
+    more.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    more.addEventListener("click", function () {
+      if (!pending) { return; }
+      var c = Object.assign({}, pending, { parts: (carry ? carry.parts : 0) + 1 });
+      pending = null; pop.hidden = true; clearSel();
+      setCarry(c);
+    });
+    pop.appendChild(more);
     var x = el("button", "lit-pop-x", "×"); x.type = "button"; x.setAttribute("aria-label", "닫기");
     x.addEventListener("click", function () { pending = null; pop.hidden = true; });
     pop.appendChild(x);
@@ -793,6 +827,12 @@
       var ctx = getContext(node);
       if (!ctx) { return; }
       pending = Object.assign({ text: text }, ctx);
+      /* the earlier part(s) kept with [＋ 이어서] go in front; the page stays the first part's page */
+      if (carry && carry.paperId === ctx.paperId) {
+        pending.text = joinText(carry.text, text);
+        if (carry.orig || ctx.orig) { pending.orig = joinText(carry.orig, ctx.orig); }
+        pending.page = carry.page || ctx.page;
+      }
       var r = s.getRangeAt(0).getBoundingClientRect(), box = pane.getBoundingClientRect();
       pop.hidden = false;
       var left = Math.max(4, Math.min(r.left - box.left + pane.scrollLeft, pane.clientWidth - pop.offsetWidth - 4));
@@ -803,9 +843,9 @@
     pane.addEventListener("keyup", function (e) { if (e.shiftKey) { setTimeout(check, 10); } });
     document.addEventListener("keydown", function esc(e) {
       if (!document.body.contains(pane)) { document.removeEventListener("keydown", esc); return; }
-      if (e.key === "Escape") { pending = null; pop.hidden = true; }
+      if (e.key === "Escape") { pending = null; pop.hidden = true; setCarry(null); }
     });
-    return { check: check, pop: pop };
+    return { check: check, pop: pop, carrying: function () { return !!carry; } };
   }
 
   /* ---------- PDF viewer ---------- */
