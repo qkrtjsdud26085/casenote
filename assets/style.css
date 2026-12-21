@@ -1518,3 +1518,4 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-carry-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lit-pop .lit-pop-more { border-style: dashed; }
 .textLayer span.lit-flash { background: rgba(63, 97, 82, 0.28); border-radius: 2px; }
+.lit-tr-hl .lit-side-pane { height: auto; min-height: 0; max-height: 60vh; }

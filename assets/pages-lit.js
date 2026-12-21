@@ -154,6 +154,45 @@
       return findInDir(a.dir, name, 2).then(function (fh) { return fh ? fh.getFile().then(function (f) { return { state: "found", file: f }; }) : { state: "missing", dir: a.dir }; });
     });
   }
+  /* JSON 폴더 (선행연구/json): connect once → files that are new or changed since the last look are loaded by themselves.
+     The handle is kept in IndexedDB as dir:json:<p>; what was already read is remembered per browser in hds_lit_jseen_<p> */
+  function getJdir(p) { return idbReq("readonly", function (store) { return store.get("dir:json:" + p); }).catch(function () { return null; }); }
+  function setJdir(p, h) { return idbReq("readwrite", function (store) { store.put(h, "dir:json:" + p); }); }
+  function syncJsonFrom(p, dir) {
+    var seen = {};
+    try { seen = JSON.parse(H.safeGet("hds_lit_jseen_" + p) || "{}") || {}; } catch (e) { seen = {}; }
+    var files = [];
+    return (function walk(it) {
+      return it.next().then(function (r) {
+        if (r.done) { return; }
+        if (r.value && r.value.kind === "file" && /\.json$/i.test(r.value.name)) { files.push(r.value); }
+        return walk(it);
+      });
+    })(dir.values()).then(function () {
+      files.sort(function (a, b) { return a.name.localeCompare(b.name); });
+      return files.reduce(function (acc, fh) {
+        return acc.then(function (n) {
+          return fh.getFile().then(function (f) {
+            var sig = f.size + ":" + f.lastModified;
+            if (seen[f.name] === sig) { return n; }
+            return f.text().then(function (t) {
+              var d = JSON.parse(t);
+              if (!d || d.type !== "hds-lit" || (d.project && d.project !== p)) { seen[f.name] = sig; return n; }
+              return importJson(p, d, { keepCur: true, since: f.lastModified }).then(function (k) { seen[f.name] = sig; return n + k; });
+            });
+          }).catch(function (e) { console.warn("json folder", fh.name, e && e.message); return n; });
+        });
+      }, Promise.resolve(0));
+    }).then(function (n) { H.safeSet("hds_lit_jseen_" + p, JSON.stringify(seen)); return { state: "ok", n: n, files: files.length, dir: dir }; });
+  }
+  function syncJsonDir(p, ask) {
+    return getJdir(p).then(function (h) {
+      if (!h) { return { state: "none" }; }
+      return h.queryPermission({ mode: "read" }).then(function (st0) {
+        return st0 === "granted" || !ask ? st0 : h.requestPermission({ mode: "read" });
+      }).then(function (perm) { return perm === "granted" ? syncJsonFrom(p, h) : { state: "prompt", dir: h }; });
+    }).catch(function (e) { console.warn("json folder", e && e.message); return { state: "error" }; });
+  }
   function forgetPdf(p, paperId) { return idbReq("readwrite", function (store) { store.delete(pdfKey(p, paperId)); }).catch(function () {}); }
   function openDoc(bytes) {
     return loadPdfjs().then(function (lib) {
@@ -504,7 +543,9 @@
   }
 
   /* JSON made by Claude Code → papers + summaries (+ translation). Highlights are kept. */
-  function importJson(p, data) {
+  /* opts.keepCur: don't switch to the imported paper; opts.since (ms): skip a paper whose summary was saved on the site after that */
+  function importJson(p, data, opts) {
+    opts = opts || {};
     var list = data && (Array.isArray(data.papers) ? data.papers : (data.paper ? [Object.assign({}, data.paper, { summary: data.summary, translation: data.translation })] : null));
     if (!list || !list.length) { return Promise.reject(new Error("선행 논문 분석 파일이 아니에요 ('paper' 또는 'papers' 항목이 없어요).")); }
     return R(p).list.get().then(function (snap) {
@@ -524,11 +565,17 @@
         var body = {};
         if (src.summary) { body.summary = src.summary; }
         if (Array.isArray(src.translation)) { body.translation = src.translation; }
-        if (Object.keys(body).length) { writes.push(R(p).paper(id).set(Object.assign(body, { updatedAt: new Date().toISOString() }), { merge: true })); }
+        if (Object.keys(body).length) {
+          var ref = R(p).paper(id), put = function () { return ref.set(Object.assign(body, { updatedAt: new Date().toISOString() }), { merge: true }); };
+          writes.push(hit && opts.since ? ref.get().then(function (snap) {
+            var at = snap.exists && Date.parse(snap.data().updatedAt || "");
+            return at && at > opts.since ? null : put();
+          }) : put());
+        }
         lastId = id;
       });
       writes.push(savePapers(p, papers));
-      return Promise.all(writes).then(function () { setCur(p, lastId); return list.length; });
+      return Promise.all(writes).then(function () { if (!opts.keepCur) { setCur(p, lastId); } return list.length; });
     });
   }
 
@@ -1514,6 +1561,38 @@
       tabsNav.appendChild(folderBtn);
       drawFolder();
     }
+    /* 📄 JSON 폴더: summaries / translations Claude makes are loaded by themselves */
+    var jsonBtn = null;
+    function jsonSay(r) {
+      var bar = getBar();
+      if (r && r.state === "ok" && r.n && bar && bar.status) { bar.status.textContent = "JSON 폴더에서 요약 · 번역 " + r.n + "편을 불러왔어요."; }
+      if (r && r.state === "ok" && !r.n && r.manual && bar && bar.status) { bar.status.textContent = "JSON 폴더에 새로 바뀐 파일이 없어요 (" + r.files + "개 확인)."; }
+    }
+    function drawJson(r) {
+      if (!jsonBtn) { return; }
+      var st1 = r ? r.state : "none", name = r && r.dir ? r.dir.name : "";
+      jsonBtn.textContent = st1 === "none" || st1 === "error" ? "📄 JSON 폴더 연결" : st1 === "prompt" ? "📄 JSON 다시 읽기" : "📄 " + name;
+      jsonBtn.setAttribute("data-state", st1);
+      jsonBtn.title = st1 === "none" || st1 === "error" ? "요약 JSON이 있는 폴더(선행연구/json)를 한 번 연결하면, 새로 생기거나 바뀐 JSON을 저절로 불러와요"
+        : st1 === "prompt" ? "눌러서 JSON 폴더(" + name + ")를 읽도록 허락해 주세요"
+        : "연결한 JSON 폴더: " + name + " · 누르면 다시 읽어요 (Shift + 누르면 다른 폴더로 바꿔요)";
+    }
+    function connectJson() {
+      return window.showDirectoryPicker({ id: "hds-lit-json-" + p, mode: "read" }).then(function (h) {
+        H.safeSet("hds_lit_jseen_" + p, "{}");
+        return setJdir(p, h).then(function () { return syncJsonFrom(p, h); }).then(function (r) { r.manual = true; drawJson(r); jsonSay(r); });
+      }).catch(function (e) { if (e && e.name !== "AbortError") { window.alert("JSON 폴더를 연결하지 못했어요: " + e.message); } });
+    }
+    if (CAN_FOLDER) {
+      jsonBtn = el("button", "tool-btn lit-folder-btn lit-json-dir", "📄 JSON 폴더 연결"); jsonBtn.type = "button";
+      jsonBtn.addEventListener("click", function (e) {
+        var s1 = jsonBtn.getAttribute("data-state");
+        if (s1 === "none" || s1 === "error" || !s1 || e.shiftKey) { connectJson(); return; }
+        syncJsonDir(p, true).then(function (r) { r.manual = true; drawJson(r); jsonSay(r); });
+      });
+      tabsNav.appendChild(jsonBtn);
+      syncJsonDir(p, false).then(function (r) { drawJson(r); jsonSay(r); });
+    }
     var pdfBtn = el("button", "lit-open-hand", "PDF 열기"); pdfBtn.type = "button"; pdfBtn.title = "내 컴퓨터의 PDF 열기 (이 브라우저 안에서만 열려요)";
     pdfBtn.addEventListener("click", function () {
       if (!window.showOpenFilePicker) { pdfIn.click(); return; }
@@ -1578,7 +1657,7 @@
     var right = ui.card(split, { tab: "Highlights", tone: "t-2", title: "모은 문장" });
     viewer = pdfViewer(left.body, p, { openFile: ctl.openFile, connect: ctl.connect,
       translation: function (id) { var c0 = bar && bar.current(), d0 = sum && sum.data(); return c0 && c0.id === id && d0 ? d0.translation : null; } });
-    side = hlSide(right.body, p, function (h) { if (st(p).pdf && st(p).pdf.paperId === h.paperId) { viewer.go(h.page); } else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; } });
+    side = hlSide(right.body, p, function (h) { if (st(p).pdf && st(p).pdf.paperId === h.paperId) { viewer.goText(h.page, h.ko ? h.text : (h.orig || h.text)); } else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; } });
 
     var sc = ui.card(view, { tab: "Summary", tone: "t-2", title: "요약", wide: true });
     sc.el.classList.add("lit-sum-card");
@@ -1708,7 +1787,7 @@
       });
       return blocks;
     }, function () { return "번역_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
-    var bar = paperBar(view, p, { word: word, onChange: function (paper) { show(paper); }, onHl: function () { if (viewer) { viewer.remark(); } markTr(); } });
+    var bar = null, side = null;
 
     var split = el("div", "lit-split lit-tr-split");
     view.appendChild(split);
@@ -1737,7 +1816,7 @@
     var list = el("div", "lit-tr lit-fs");
     pane.appendChild(list);
     c.body.appendChild(pane);
-    c.body.appendChild(el("p", "hint lit-tr-hint", "문단을 누르면 PDF의 그 쪽으로 가요. 원문 · 번역 어디서 드래그해도 모은 문장에 저장돼요(번역문에서 고르면 원문 문단도 같이)."));
+    c.body.appendChild(el("p", "hint lit-tr-hint", "문단을 누르면 PDF에서 그 문단으로 가요. 원문 · 번역 어디서 드래그해도 모은 문장에 저장돼요(짝이 되는 영어 · 한국어 문장도 같이)."));
     selectionSaver(pane, p, function (node) {
       var row = node.closest && node.closest(".lit-tr-row");
       if (!row || !cur) { return null; }
@@ -1761,6 +1840,19 @@
       var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) { ctl.openFile(f); }
     });
+    /* same 논문 목록 as 분석 (list, 서지 정보, Word), then this paper's 모은 문장 at the very bottom */
+    bar = paperBar(view, p, {
+      list: true, status: status, word: word,
+      onChange: function (paper) { show(paper); },
+      onHl: function () { if (viewer) { viewer.remark(); } markTr(); if (side) { side.draw(); } }
+    });
+    var hc = ui.card(view, { tab: "Highlights", tone: "t-2", title: "모은 문장", wide: true });
+    hc.el.classList.add("lit-tr-hl");
+    side = hlSide(hc.body, p, function (h) { goHl(h); });
+    function goHl(h) {
+      if (st(p).pdf && st(p).pdf.paperId === h.paperId) { viewer.goText(h.page, h.ko ? h.text : (h.orig || h.text)); }
+      else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; }
+    }
 
     function draw() {
       clear(list);
@@ -1823,6 +1915,7 @@
     }
     function show(paper) {
       if (viewer) { viewer.show(paper); }
+      if (side) { side.show(paper); }
       if (cur && paper && cur.id === paper.id) { cur = paper; return; }
       cur = paper; data = null;
       if (unwatch) { unwatch(); App.unsubs = App.unsubs.filter(function (u) { return u !== unwatch; }); unwatch = null; }
@@ -1939,6 +2032,6 @@
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
-  App.lit = { findInDir: findInDir, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
+  App.lit = { findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
     addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { st(p).pdf = null; }, buildDocx: buildDocx, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);

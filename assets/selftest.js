@@ -1038,6 +1038,8 @@
     ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only") && $$("#view .lit-modes .chip")[0].textContent === "번역만");
     $$("#view .lit-modes .chip")[1].click(); await sleep(30);
     ok("lit translation with original", !$("#view .lit-tr").classList.contains("ko-only") && /Items were grouped/.test($("#view .lit-tr").textContent));
+    var trCards = $$("#view > .card, #view .card").filter(function (c0) { return !c0.closest(".lit-split"); });
+    ok("lit translation papers + highlights at bottom", !!$("#view .lit-bar .lit-plist") && $$("#view .lit-bar .lit-prow").length === 1 && !$("#view .lit-select") && trCards.length >= 2 && trCards[trCards.length - 1].classList.contains("lit-tr-hl") && trCards[trCards.length - 2].classList.contains("lit-bar") && $$("#view .lit-tr-hl .lit-side-pane .lit-hl-item").length >= 1, trCards.map(function (c0) { return c0.className; }).join(" / "));
     var fakeDir = function (name, kids) { return { kind: "directory", name: name, getFileHandle: function (n) { var k = kids.filter(function (x) { return x.kind === "file" && x.name === n; })[0]; return k ? Promise.resolve(k) : Promise.reject(new Error("NotFound")); }, values: function () { var i = 0; return { next: function () { return Promise.resolve(i < kids.length ? { done: false, value: kids[i++] } : { done: true }); } }; } }; };
     var fdir = fakeDir("선행연구", [{ kind: "file", name: "a.pdf" }, fakeDir("2024", [fakeDir("IAS", [{ kind: "file", name: "Forrest2005.pdf" }])])]);
     var fhit = await L.findInDir(fdir, "Forrest2005.pdf", 2), fmiss = await L.findInDir(fdir, "none.pdf", 2);
@@ -1211,6 +1213,17 @@
         }
       }
     }
+    /* JSON 폴더: new files are read once, other / non-summary files skipped, the current paper stays */
+    var curBefore = localStorage.getItem("hds_lit_cur_ias");
+    var jfile = function (name, obj, t) { return { kind: "file", name: name, getFile: function () { return Promise.resolve(new File([JSON.stringify(obj)], name, { lastModified: t })); } }; };
+    var jdir = { name: "json", values: function () {
+      var arr = [jfile("Kim2020_요약.json", { type: "hds-lit", project: "ias", paper: { authors: ["Kim, A."], year: "2020", title: "JSON folder paper", file: "Kim2020.pdf", lang: "ko" }, summary: { intro: "폴더 요약" } }, 1000), jfile("notes.json", { a: 1 }, 1000), jfile("other.json", { type: "hds-lit", project: "diss", paper: { title: "Diss only" } }, 1000), { kind: "directory", name: "sub" }], k = 0;
+      return { next: function () { return Promise.resolve(k < arr.length ? { done: false, value: arr[k++] } : { done: true }); } };
+    } };
+    localStorage.removeItem("hds_lit_jseen_ias");
+    var jr1 = await L.syncJsonFrom("ias", jdir), jr2 = await L.syncJsonFrom("ias", jdir);
+    var jps = ((window.__MOCK_STORE["research/lit_ias"] || {}).papers || []);
+    ok("lit json folder", jr1.n === 1 && jr2.n === 0 && jr1.files === 3 && jps.filter(function (x) { return x.title === "JSON folder paper"; }).length === 1 && !jps.some(function (x) { return x.title === "Diss only"; }) && localStorage.getItem("hds_lit_cur_ias") === curBefore, JSON.stringify([jr1.n, jr2.n, jr1.files, jps.length]));
     await go("home");
     await sleep(80);
     ok("home reflects data", /이번 달 지출/.test($("#view .tiles").textContent) && $$("#view .tile-value").length === 4);
