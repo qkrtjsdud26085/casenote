@@ -1519,3 +1519,10 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-pop .lit-pop-more { border-style: dashed; }
 .textLayer span.lit-flash { background: rgba(63, 97, 82, 0.28); border-radius: 2px; }
 .lit-tr-hl .lit-side-pane { height: auto; min-height: 0; max-height: 60vh; }
+.lit-hl-acts.lit-hl-acts-top { margin: 0 0 12px; }
+.lit-hl-tip { margin-top: 12px; }
+.lit-hl-paper { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px 4px; margin-bottom: 14px; background: var(--surface); }
+.lit-hl-phead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.lit-hl-pcite { font-weight: 700; color: var(--accent-2-strong); }
+.lit-hl-ptitle { flex: 1 1 300px; min-width: 0; font-size: 0.85rem; color: var(--ink-soft); }
+.lit-hl-paper .lit-hl-item { background: var(--bg); }

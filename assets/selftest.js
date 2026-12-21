@@ -1026,6 +1026,7 @@
     ok("lit font size", fsBefore === "100%" && $("#view .lit-fs-val").textContent === "120%" && getComputedStyle($("#view .lit-side-in")).zoom === "1.2" && localStorage.getItem("hds_lit_fs") === "1.2", $("#view .lit-fs-val").textContent + " " + getComputedStyle($("#view .lit-side-in")).zoom);
     $("#view .lit-fs-down").click(); $("#view .lit-fs-down").click(); await sleep(30);
     $("#view .lit-info-btn").click(); await sleep(40);
+    ok("lit info title on top", !!$("#view .lit-info-top input") && /Measuring/.test($("#view .lit-info-top input").value) && !$("#view .lit-info-more input[value*=Measuring]") && !$("#view .lit-info-top").closest("details"), ($("#view .lit-info-top input") || {}).value);
     var apaIn = $("#view .lit-apa-in");
     apaIn.value = "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression: The development and psychometric assessment of the indirect aggression scales. Aggressive Behavior, 31(1), 84-97.";
     apaIn.dispatchEvent(new Event("input", { bubbles: true })); await sleep(30);
@@ -1045,7 +1046,9 @@
     var fhit = await L.findInDir(fdir, "Forrest2005.pdf", 2), fmiss = await L.findInDir(fdir, "none.pdf", 2);
     ok("lit folder finds pdf in sub-folders", !!fhit && fhit.name === "Forrest2005.pdf" && fmiss === null);
     await go("lit-ias-hl"); await sleep(150);
-    ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales”" && $("#view .lit-hl-cite").textContent === "(Forrest et al., 2005, p. 87)" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
+    ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales”" && $("#view .lit-hl-cite").textContent === "p. 87" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
+    var hlActs = $("#view .lit-hl-acts-top");
+    ok("lit highlights one card per paper, buttons on top", $$("#view .lit-hl-paper").length === 1 && $("#view .lit-hl-pcite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-hl-ptitle").textContent) && !!hlActs && /Word로 저장/.test(hlActs.textContent) && /JSON 내보내기/.test(hlActs.textContent) && !!(hlActs.compareDocumentPosition($("#view .lit-hl-list")) & Node.DOCUMENT_POSITION_FOLLOWING), $("#view .lit-hl-list").textContent);
     ok("lit chips", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|"));
     $$("#view .lit-chips .chip")[1].click(); await sleep(30);
     ok("lit filter", $$("#view .lit-hl-item").length === 0 && !!$("#view .lit-hl-list .empty-state"));

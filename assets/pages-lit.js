@@ -662,21 +662,28 @@
     });
     return b;
   }
-  function hlBlocks(p, items) {
+  /* opts.pageOnly: the paper is named once above, so each sentence carries only (p. 84) */
+  function hlBlocks(p, items, opts) {
+    opts = opts || {};
+    function citeFor(paper, page) {
+      if (!opts.pageOnly) { return apaInText(paper, page); }
+      return page ? "(p. " + (paper ? journalPage(paper, page) : page) + ")" : "";
+    }
     var out = [];
     SECTIONS.forEach(function (sec) {
       var xs = items.filter(function (h) { return h.section === sec; });
       if (!xs.length) { return; }
       out.push({ kind: "h3", runs: sec + " (" + xs.length + ")" });
+      xs.sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
       xs.forEach(function (h) {
         var paper = paperById(p, h.paperId);
         if (h.fig) {
-          out.push({ kind: "quote", runs: [{ text: "[그림 · 표] " + h.text + " " }, { text: apaInText(paper, h.page), color: "3F6152" }] });
+          out.push({ kind: "quote", runs: [{ text: "[그림 · 표] " + h.text + " " }, { text: citeFor(paper, h.page), color: "3F6152" }] });
           out.push({ kind: "image", w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } });
           if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
           return;
         }
-        out.push({ kind: "quote", runs: [{ text: "“" + h.text + "” " }, { text: apaInText(paper, h.page), color: "3F6152" }] });
+        out.push({ kind: "quote", runs: [{ text: "“" + h.text + "” " }, { text: citeFor(paper, h.page), color: "3F6152" }] });
         if (h.orig) { out.push({ kind: "small", runs: "원문: " + h.orig }); }
         if (h.ko) { out.push({ kind: "small", runs: "번역: " + h.ko }); }
         if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
@@ -783,11 +790,14 @@
       pasteLab.appendChild(paste); f.appendChild(pasteLab);
       var pasteMsg = el("p", "hint lit-apa-msg", ""); f.appendChild(pasteMsg);
       var more = el("details", "lit-f wide lit-info-more");
-      more.appendChild(el("summary", "", "직접 고치기 (저자 · 연도 · 쪽 등)"));
+      more.appendChild(el("summary", "", "직접 고치기 (저자 · 연도 · 학술지 · 쪽 등)"));
+      /* 논문 제목: always visible at the top, so it can be fixed without opening 직접 고치기 */
+      var top = el("div", "lit-info-grid lit-info-top");
+      f.insertBefore(top, f.firstChild);
       var grid = el("div", "lit-info-grid"); more.appendChild(grid);
       var FIELDS = [
         { k: "authors", l: "저자 (한 줄에 한 명, 예: Forrest, S.)", area: true },
-        { k: "year", l: "연도" }, { k: "title", l: "제목", wide: true }, { k: "journal", l: "학술지", wide: true },
+        { k: "year", l: "연도" }, { k: "title", l: "논문 제목", wide: true }, { k: "journal", l: "학술지", wide: true },
         { k: "volume", l: "권" }, { k: "issue", l: "호" }, { k: "pages", l: "쪽 (예: 84-97)" }, { k: "doi", l: "DOI" },
         { k: "offset", l: "PDF 1쪽 = 논문 몇 쪽 − 1 (비우면 '쪽'의 첫 쪽으로 계산)" }
       ];
@@ -798,7 +808,7 @@
         var inp = fd.area ? el("textarea") : el("input");
         if (fd.area) { inp.rows = 3; inp.value = (paper.authors || []).join("\n"); }
         else { inp.value = paper[fd.k] === undefined || paper[fd.k] === null ? "" : String(paper[fd.k]); }
-        inputs[fd.k] = inp; lab.appendChild(inp); grid.appendChild(lab);
+        inputs[fd.k] = inp; lab.appendChild(inp); (fd.k === "title" ? top : grid).appendChild(lab);
       });
       f.appendChild(more);
       paste.addEventListener("input", function () {
@@ -1688,7 +1698,7 @@
         });
       }
       var hs = st(p).hl.filter(function (h) { return h.paperId === paper.id; });
-      if (hs.length) { blocks.push({ kind: "h2", runs: "모은 문장 (" + hs.length + ")" }); blocks = blocks.concat(hlBlocks(p, hs)); }
+      if (hs.length) { blocks.push({ kind: "h2", runs: "모은 문장 (" + hs.length + ")" }); blocks = blocks.concat(hlBlocks(p, hs, { pageOnly: true })); }
       return blocks;
     }, function () { return "선행논문_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
     bar = paperBar(view, p, {
@@ -1935,26 +1945,30 @@
     var chips = el("div", "lit-chips");
     var q = el("input", "lit-q"); q.type = "search"; q.placeholder = "문장 · 메모 검색"; q.setAttribute("aria-label", "문장 검색");
     tools.appendChild(psel); tools.appendChild(q);
+    var acts = el("div", "lit-hl-acts lit-hl-acts-top");
+    c.body.appendChild(acts);
     c.body.appendChild(tools); c.body.appendChild(chips);
     var list = el("div", "lit-hl-list");
     c.body.appendChild(list);
     var refs = el("div", "lit-refs");
     c.body.appendChild(refs);
-    var acts = el("div", "lit-hl-acts");
     var copyBtn = el("button", "tool-btn", "참고문헌 복사"); copyBtn.type = "button";
     var jsonBtn = el("button", "tool-btn", "JSON 내보내기"); jsonBtn.type = "button";
     var word = wordButton("Word로 저장", function () {
       var items = filtered();
       if (!items.length) { throw new Error("저장할 문장이 없어요."); }
       var blocks = [{ kind: "title", runs: "모은 문장 · " + PROJ[p].name }, { kind: "small", runs: H.todayStr() + " · " + items.length + "개" + filterText() }];
-      blocks = blocks.concat(hlBlocks(p, items));
+      /* one heading per paper, its sentences under it with (p. …) only; the full references once at the end */
+      byPaper(items).forEach(function (g) {
+        blocks.push({ kind: "h2", runs: g.label + " · " + g.items.length + "개" });
+        blocks = blocks.concat(hlBlocks(p, g.items, { pageOnly: true }));
+      });
       var ps = papersOf(items);
       if (ps.length) { blocks.push({ kind: "h2", runs: "참고문헌" }); ps.forEach(function (x) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); }); }
       return blocks;
     }, function () { return "모은문장_" + PROJ[p].short + "_" + H.todayStr() + ".docx"; });
     acts.appendChild(word); acts.appendChild(copyBtn); acts.appendChild(jsonBtn);
-    acts.appendChild(el("span", "hint", "Whimsical 마인드맵은 [JSON 내보내기]로 받은 파일을 연구 폴더에 두고 Claude에게 \"모은 문장 Whimsical로 정리해 줘\"라고 하면 만들어 드려요."));
-    c.body.appendChild(acts);
+    c.body.appendChild(el("p", "hint lit-hl-tip", "Whimsical 마인드맵은 [JSON 내보내기]로 받은 파일을 연구 폴더에 두고 Claude에게 \"모은 문장 Whimsical로 정리해 줘\"라고 하면 만들어 드려요."));
 
     function filterText() {
       var bits = [];
@@ -1970,6 +1984,13 @@
       return items.map(function (h) { return h.paperId; }).filter(function (id) { if (seen[id]) { return false; } seen[id] = 1; return true; })
         .map(function (id) { return paperById(p, id); }).filter(Boolean)
         .sort(function (a, b) { return lastName((a.authors || [""])[0] || a.title).localeCompare(lastName((b.authors || [""])[0] || b.title)); });
+    }
+    /* papers in author order, each with its sentences; sentences of a deleted paper go last */
+    function byPaper(items) {
+      var out = papersOf(items).map(function (x) { return { paper: x, label: paperLabel(x), items: items.filter(function (h) { return h.paperId === x.id; }) }; });
+      var lost = items.filter(function (h) { return !paperById(p, h.paperId); });
+      if (lost.length) { out.push({ paper: null, label: "지워진 논문", items: lost }); }
+      return out;
     }
     function drawChips() {
       clear(chips);
@@ -1991,11 +2012,24 @@
         list.appendChild(ui.empty(st(p).hl.length ? "조건에 맞는 문장이 없어요." : "아직 모은 문장이 없어요. [분석] 탭의 PDF에서 글을 드래그해 보세요."));
         return;
       }
-      SECTIONS.forEach(function (sec) {
-        var xs = items.filter(function (h) { return h.section === sec; });
-        if (!xs.length) { return; }
-        list.appendChild(el("h3", "lit-h", sec + " · " + xs.length));
-        xs.forEach(function (h) { list.appendChild(hlItem(p, h)); });
+      /* one card per paper: who · year · title once, then its sentences by 묶음, each with only its page */
+      byPaper(items).forEach(function (g) {
+        var card = el("div", "lit-hl-paper"); if (g.paper) { card.setAttribute("data-paper", g.paper.id); }
+        var hd = el("div", "lit-hl-phead");
+        if (g.paper) {
+          var cite = apaInText(Object.assign({}, g.paper, { offset: 0 }), null);
+          hd.appendChild(el("span", "lit-hl-pcite", cite.replace(/^\(|\)$/g, "")));
+          hd.appendChild(el("span", "lit-hl-ptitle", g.paper.title || g.paper.file || "제목 없음"));
+        } else { hd.appendChild(el("span", "lit-hl-pcite", "지워진 논문")); }
+        hd.appendChild(el("span", "count lit-hl-pn", g.items.length + "개"));
+        card.appendChild(hd);
+        SECTIONS.forEach(function (sec) {
+          var xs = g.items.filter(function (h) { return h.section === sec; }).sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
+          if (!xs.length) { return; }
+          card.appendChild(el("h3", "lit-h", sec + " · " + xs.length));
+          xs.forEach(function (h) { card.appendChild(hlItem(p, h, { pageOnly: true })); });
+        });
+        list.appendChild(card);
       });
       var ps = papersOf(items);
       if (ps.length) {
