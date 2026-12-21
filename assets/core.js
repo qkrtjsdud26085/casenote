@@ -97,6 +97,7 @@
         { label: "논문 추천", pages: ["thesis-recommend"] },
         { label: "선행 논문 분석", pages: ["lit-ias", "lit-ias-tr", "lit-ias-hl", "lit-diss", "lit-diss-tr", "lit-diss-hl"] }
       ] },
+      { pages: ["obsidian"] },
       { label: "자격증", go: true, pages: ["cert-list", "cert-study", "cert-files", "cert-crime", "cert-crime-guide", "cert-crime-phrase", "cert-crime-prompt", "cert-crime-info", "cert-victim", "cert-clinical"] },
       { pages: ["ai-tools", "ai-notes", "ai-log"] }
     ] },

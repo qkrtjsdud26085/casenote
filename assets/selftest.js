@@ -78,7 +78,7 @@
 
     var ids = ["home"];
     App.MENU.forEach(function (g) { g.pages.forEach(function (p) { ids.push(p); }); });
-    ok("page count", ids.length === 49, ids.length);
+    ok("page count", ids.length === 50, ids.length);
     for (var k = 0; k < ids.length; k++) {
       var id = ids[k];
       ok("registered " + id, !!App.pages[id], "missing page def");
@@ -150,8 +150,8 @@
     ok("section click -> writer", /#\/writer-/.test(location.hash) && !!$("#subnav .active"), location.hash);
     ok("subnav count writer", $$("#subnav a[data-page]").length === 6 && $$("#subnav > a[data-page]").map(function (a) { return a.textContent; }).join("|") === "집필 책상|글쓰기 기록|집필|Capture|아이디어 캔버스|문장 · 독서 노트" && $$("#subnav .sub-group").length === 0 && $$("#subnav > *").length === 6, $$("#subnav a[data-page]").length + "/" + $$("#subnav .sub-group").length + "/" + $$("#subnav > *").length);
     $("#sections .sec-btn[data-section='thesis']").click(); await sleep(150);
-    ok("subnav count thesis", $$("#subnav a[data-page]").length === 5 && !$("#subnav a[data-page=thesis-home]") && !$("#subnav a[data-link]"), $$("#subnav a[data-page]").length);
-    ok("thesis grouped menu", $$("#subnav .sub-group").length === 1 && $$("#subnav > *").map(function (n) { return (n.querySelector(".sub-drop") || n).textContent; }).join("|") === "논문|자격증|AI" && !$("#subnav .sub-row"), $$("#subnav > *").map(function (n) { return (n.querySelector(".sub-drop") || n).textContent; }).join("|"));
+    ok("subnav count thesis", $$("#subnav a[data-page]").length === 6 && !$("#subnav a[data-page=thesis-home]") && !$("#subnav a[data-link]"), $$("#subnav a[data-page]").length);
+    ok("thesis grouped menu", $$("#subnav .sub-group").length === 1 && $$("#subnav > *").map(function (n) { return (n.querySelector(".sub-drop") || n).textContent; }).join("|") === "논문|Obsidian|자격증|AI" && !$("#subnav .sub-row"), $$("#subnav > *").map(function (n) { return (n.querySelector(".sub-drop") || n).textContent; }).join("|"));
     var drop = $("#subnav .sub-caret"); drop.click(); ok("dropdown opens on click", drop.parentNode.classList.contains("open") && drop.getAttribute("aria-expanded") === "true");
     document.body.click(); ok("dropdown closes on outside click", !drop.parentNode.classList.contains("open"));
     var goLinks = $$("#subnav .sub-go");
@@ -1227,6 +1227,37 @@
     var jr1 = await L.syncJsonFrom("ias", jdir), jr2 = await L.syncJsonFrom("ias", jdir);
     var jps = ((window.__MOCK_STORE["research/lit_ias"] || {}).papers || []);
     ok("lit json folder", jr1.n === 1 && jr2.n === 0 && jr1.files === 3 && jps.filter(function (x) { return x.title === "JSON folder paper"; }).length === 1 && !jps.some(function (x) { return x.title === "Diss only"; }) && localStorage.getItem("hds_lit_cur_ias") === curBefore, JSON.stringify([jr1.n, jr2.n, jr1.files, jps.length]));
+    /* Obsidian: notes go into a (fake, in-memory) vault folder */
+    var vfs = {};
+    var vdir = function (pre, name) { return { kind: "directory", name: name,
+      getDirectoryHandle: function (n, o) { var k = pre + n + "/"; if (!(o && o.create) && !Object.keys(vfs).some(function (x) { return x.indexOf(k) === 0 || x === k; })) { var e = new Error("nf"); e.name = "NotFoundError"; return Promise.reject(e); } if (o && o.create) { vfs[k] = vfs[k] || null; } return Promise.resolve(vdir(k, n)); },
+      getFileHandle: function (n, o) { var k = pre + n; if (!(k in vfs) && !(o && o.create)) { var e = new Error("nf"); e.name = "NotFoundError"; return Promise.reject(e); }
+        return Promise.resolve({ kind: "file", name: n, getFile: function () { return Promise.resolve(new File([vfs[k] || ""], n)); },
+          createWritable: function () { var buf = ""; return Promise.resolve({ write: function (t) { buf = t; }, close: function () { vfs[k] = buf; } }); } }); } }; };
+    vfs["일지/"] = null;
+    vfs["일지/2026-12-21.md"] = "---\n날짜: 2026-12-21\n---\n# 2026년 12월 21일 (월)\n\n## 오늘 할 일\n- [ ] \n\n## 한 일 · 기록\n논문 읽음\n\n## 메모 · 아이디어\n아이디어 하나\n";
+    var vnow = new Date(2026, 11, 21, 14, 31);
+    await App.obsidian.send(vdir("", "써니"), { mode: "daily", text: "IAS 구조 다시 보기\n- [ ] 교수님께 메일", now: vnow });
+    var dmd = vfs["일지/2026-12-21.md"];
+    ok("obsidian daily append", /## 오늘 할 일\n- \[ \] 교수님께 메일\n\n## 한 일 · 기록\n논문 읽음\n\n- 14:31 IAS 구조 다시 보기\n\n## 메모 · 아이디어\n아이디어 하나/.test(dmd), dmd);
+    await App.obsidian.send(vdir("", "써니"), { mode: "daily", text: "새 날 기록", now: new Date(2026, 11, 22, 9, 5) });
+    var dmd2 = vfs["일지/2026-12-22.md"] || "";
+    ok("obsidian daily new from template", /^---\n날짜: 2026-12-22\n---\n# 2026년 12월 22일 \(화\)/.test(dmd2) && /## 한 일 · 기록\n- 09:05 새 날 기록\n/.test(dmd2) && /## 메모 · 아이디어/.test(dmd2), dmd2);
+    var pm = App.obsidian.paperMeta({ authors: ["Chatton, A.", "Khazaal, Y."], year: "2023", title: "A 13-item Health of the Nation Outcome Scale (HoNOS-13): Validation", journal: "Addiction Science & Clinical Practice" });
+    await App.obsidian.send(vdir("", "써니"), { mode: "paper", name: pm.name, meta: pm, text: "GRM 변별도 근거", now: vnow });
+    var ppath = "논문/" + pm.name + ".md", pmd = vfs[ppath] || "";
+    ok("obsidian paper note", pm.name === "Chatton2023 A 13-item Health of the Nation" && /저자: "Chatton, A.; Khazaal, Y."\n연도: 2023/.test(pmd) && /학술지: Addiction Science & Clinical Practice\n/.test(pmd) && /## 내 논문에 쓸 점 · 인용할 문장\n\*2026-12-21 14:31\*\nGRM 변별도 근거\n/.test(pmd), ppath + " / " + pmd);
+    await App.obsidian.send(vdir("", "써니"), { mode: "paper", name: pm.name, meta: pm, text: "두 번째 메모", now: vnow });
+    ok("obsidian paper append", (vfs[ppath].match(/## 내 논문에 쓸 점/g) || []).length === 1 && /GRM 변별도 근거\n\n\*2026-12-21 14:31\*\n두 번째 메모/.test(vfs[ppath]), vfs[ppath]);
+    await App.obsidian.send(vdir("", "써니"), { mode: "note", name: "회의: 12/21", text: "메모 본문", now: vnow });
+    ok("obsidian new note", vfs["회의 12 21.md"] === "---\n작성일: 2026-12-21\n태그: []\n---\n# 회의 12 21\n\n메모 본문\n", Object.keys(vfs).join("|"));
+    await go("obsidian"); await sleep(150);
+    ok("obsidian page", !!$("#view .obs-text") && $$("#view .obs-modes .chip").length === 3 && /볼트 연결/.test($("#view .obs-vault").textContent) && !!$('#subnav a[data-page="obsidian"]'), $("#view").textContent.slice(0, 200));
+    var subOrder = $$("#subnav > a, #subnav > .sub-group").map(function (x) { return x.textContent.replace("▾", "").trim(); }).join("|");
+    ok("obsidian menu between 논문 and 자격증", /논문\|Obsidian\|자격증/.test(subOrder), subOrder);
+    await App.obsidian.setVault(vdir("", "써니")); $("#view .obs-text").value = "화면에서 보낸 글"; await App.obsidianView.send(); await sleep(50);
+    ok("obsidian page send", /화면에서 보낸 글/.test(vfs["일지/" + App.h.todayStr() + ".md"] || "") && /보냈어요/.test($("#view .obs-msg").textContent) && $$("#view .obs-row").length >= 1 && /obsidian:\/\/open\?vault=/.test($("#view .obs-open").href), $("#view .obs-msg").textContent);
+    App.obsidian._reset(); localStorage.removeItem("hds_obs_recent");
     await go("home");
     await sleep(80);
     ok("home reflects data", /이번 달 지출/.test($("#view .tiles").textContent) && $$("#view .tile-value").length === 4);

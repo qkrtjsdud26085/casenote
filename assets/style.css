@@ -1526,3 +1526,21 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-hl-pcite { font-weight: 700; color: var(--accent-2-strong); }
 .lit-hl-ptitle { flex: 1 1 300px; min-width: 0; font-size: 0.85rem; color: var(--ink-soft); }
 .lit-hl-paper .lit-hl-item { background: var(--bg); }
+/* 박사 › Obsidian */
+.obs-head { display: flex; justify-content: flex-end; margin: -4px 0 10px; }
+.obs-vault { font: inherit; font-size: 0.8rem; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft); cursor: pointer; }
+.obs-vault.ok { background: rgba(63,97,82,.12); border-color: rgba(63,97,82,.35); color: var(--accent-2-strong); }
+.obs-modes { margin-bottom: 10px; }
+.obs-extra { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.obs-extra[hidden], .obs-paper[hidden] { display: none; }
+.obs-extra .obs-paper { flex: 1 1 260px; min-width: 0; }
+.obs-extra .obs-name { flex: 1 1 260px; min-width: 0; }
+.obs-text { width: 100%; box-sizing: border-box; font: inherit; line-height: 1.6; resize: vertical; }
+.obs-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
+.obs-where { margin: 0; flex: 1 1 300px; }
+.obs-msg { margin: 8px 0 0; }
+.obs-msg.bad { color: var(--danger, #b3412f); }
+.obs-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 0.9rem; }
+.obs-row:last-child { border-bottom: 0; }
+.obs-open { color: var(--ink); text-decoration: none; word-break: break-all; }
+.obs-open:hover { text-decoration: underline; }
