@@ -998,6 +998,14 @@
     ok("lit parse apa question + doi", gq && gq.authors.join("|") === "Archer, J.|Coyne, S. M." && /aggression\?$/.test(gq.title) && gq.journal === "Personality and Social Psychology Review" && gq.doi === "10.1207/s15327957pspr0903_2", JSON.stringify(gq));
     ok("lit parse apa bad", L.parseApa("그냥 메모") === null);
     ok("lit tidy english", L.tidy("Indirect aggres-\nsion is a \uFB01ne con-\n cept .") === "Indirect aggression is a fine concept." && L.tidy("I n d i r e c t aggression ( IAS )") === "Indirect aggression (IAS)", L.tidy("Indirect aggres-\nsion is a \uFB01ne con-\n cept ."));
+    var ptr = [{ page: 1, en: "Wing et al. [1] made the scale. Second sentence about indirect aggres- sion here.", ko: "Wing 등[1]이 척도를 만들었다. 둘째 문장은 간접 공격에 관한 것이다." }, { page: 2, en: "One. Two. Three.", ko: "하나와 둘." }];
+    var pp1 = L.pairFor(ptr, { text: "Second sentence about indirect\naggression", page: 1 }, "en");
+    var pp2 = L.pairFor(ptr, { text: "둘째 문장은 간접 공격에", page: 1 }, "ko", 0);
+    var pp3 = L.pairFor(ptr, { text: "Three.", page: 2 }, "en");
+    ok("lit pair sentence", pp1 && pp1.aligned && pp1.text === "둘째 문장은 간접 공격에 관한 것이다." && pp2 && pp2.aligned && /^Second sentence/.test(pp2.text) && pp3 && !pp3.aligned && pp3.text === "하나와 둘." && L.sentences(ptr[0].en).length === 2, JSON.stringify([pp1, pp2, pp3]));
+    var mdiv = document.createElement("div"); mdiv.innerHTML = "<span>Hello world. Indirect ag</span><span>gression is common.</span>";
+    var mn = L.markText(mdiv, [L.keyOf("indirect aggression")]);
+    ok("lit mark text", mn === 2 && Array.prototype.map.call(mdiv.querySelectorAll("mark.lit-mark"), function (m) { return m.textContent; }).join("|") === "Indirect ag|gression" && mdiv.textContent === "Hello world. Indirect aggression is common." && L.markText(mdiv, []) === 0 && !mdiv.querySelector("mark"), mdiv.innerHTML);
     ok("lit tidy korean", L.tidy("측정 도구\n를 사용했다 .") === "측정 도구를 사용했다." && L.tidy("간 접 공 격 척도의 타당화\n연구") === "간접공격 척도의 타당화 연구" && L.tidy("그 후 이 연구는\n성인을 대상으로 하였다") === "그 후 이 연구는 성인을 대상으로 하였다", L.tidy("측정 도구\n를 사용했다 ."));
     await go("lit-ias"); await sleep(120);
     ok("lit page empty", !!$("#view .lit-drop") && !$("#view .lit-select") && !!$("#view .lit-plist .empty-state") && $("#view .page-tabs .lit-open-hand").textContent === "PDF 열기" && !!$("#view .lit-sum-card .lit-json-input") && $$("#view .card").map(function (x) { return (x.querySelector(".tab-label") || {}).textContent; }).join("|") === "PDF|Highlights|Summary|Papers" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "분석|번역 전문|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
@@ -1093,7 +1101,7 @@
           var hls = (window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [];
           ok("lit drag saves", hls.length === 2 && hls[1].section === "서론" && hls[1].page === 1 && /Indirect aggression page 1/.test(hls[1].text) && hls[1].paperId === litId, JSON.stringify(hls[1]));
           await sleep(100);
-          ok("lit hl marked", !!$("#view .lit-page[data-page='1'] .textLayer span.lit-hl"));
+          ok("lit hl marked", !!$("#view .lit-page[data-page='1'] .textLayer mark.lit-mark"));
           ok("lit side after drag", $$("#view .lit-side-pane .lit-hl-item").length === 2 && /서론 · 1/.test($("#view .lit-side-pane").textContent));
           pgIn.value = "3"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
           $$("#view .lit-side-pane button.lit-hl-cite").filter(function (b) { return b.textContent === "p. 84"; })[0].click(); await sleep(120);
@@ -1120,6 +1128,17 @@
           ok("lit translation shows pdf", $$("#view .lit-tr-split .lit-page").length === 3 && $$("#view .lit-tr-row").length === 2, $$("#view .lit-tr-split .lit-page").length + " pages");
           $$("#view .lit-tr-row")[0].click(); await sleep(150);
           ok("lit translation row → pdf page", $("#view .lit-pg-in").value === "1" && $$("#view .lit-tr-row")[0].classList.contains("cur") && !$$("#view .lit-tr-row")[1].classList.contains("cur"), $("#view .lit-pg-in").value);
+          /* drag a Korean line in 번역 → saved with its English sentence, and both glow */
+          var koCell = $$("#view .lit-tr-row .lit-tr-ko")[0];
+          var rg3 = document.createRange(); rg3.selectNodeContents(koCell);
+          var sl3 = window.getSelection(); sl3.removeAllRanges(); sl3.addRange(rg3);
+          $("#view .lit-tr-pane").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await sleep(60);
+          ok("lit translation drag pop", !$("#view .lit-tr-pane .lit-pop").hidden);
+          var nTr = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).length;
+          $$("#view .lit-tr-pane .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "방법"; })[0].click(); await sleep(200);
+          var hTr = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).slice(-1)[0] || {};
+          ok("lit translation drag saves both", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).length === nTr + 1 && hTr.text === "문항은 묶였다." && hTr.orig === "Items were grouped." && hTr.pair === true && hTr.page === 1, JSON.stringify(hTr));
+          ok("lit translation marked", ($$("#view .lit-tr-row")[0].querySelector(".lit-tr-ko mark.lit-mark") || {}).textContent === "문항은 묶였다" && !!$$("#view .lit-tr-row")[0].querySelector(".lit-tr-en mark.lit-mark"), $$("#view .lit-tr-row")[0].innerHTML);
           /* 그림 · 표 캡처: drag a box on page 1 → save to 방법 */
           $("#view .lit-cap-btn").click(); await sleep(30);
           ok("lit capture mode", $("#view .lit-pdf-pane").classList.contains("lit-capturing") && $("#view .lit-cap-btn").getAttribute("aria-pressed") === "true");
@@ -1178,6 +1197,8 @@
             $$("#view .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "논의"; })[0].click(); await sleep(200);
             var hAll = (window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [], hJoined = hAll[hAll.length - 1];
             ok("lit carry saves one sentence", hAll.length === nBefore + 1 && /page 1.*page 2/.test(hJoined.text) && hJoined.page === 1 && hJoined.section === "논의" && $("#view .lit-pdf-pane .lit-carry").hidden, JSON.stringify(hJoined));
+            await sleep(100);
+            ok("lit carry marks next page", !!$("#view .lit-page[data-page='2'] .textLayer mark.lit-mark"));
           }
         }
       }

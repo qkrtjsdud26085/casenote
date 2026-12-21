@@ -267,10 +267,12 @@
     });
     if (!spans.length) { return tidy(sel.toString()); }
     var out = "", prev = null;
+    /* chars from the span's start up to (node, off): works when a 형광펜 <mark> splits the span into several text nodes */
+    function upTo(sp, node, off) { var r = document.createRange(); r.setStart(sp, 0); r.setEnd(node, off); return r.toString().length; }
     spans.forEach(function (sp) {
-      var node = sp.firstChild, t = sp.textContent;
-      var a = node === range.startContainer ? range.startOffset : 0;
-      var b = node === range.endContainer ? range.endOffset : t.length;
+      var t = sp.textContent;
+      var a = sp.contains(range.startContainer) ? upTo(sp, range.startContainer, range.startOffset) : 0;
+      var b = sp.contains(range.endContainer) ? upTo(sp, range.endContainer, range.endOffset) : t.length;
       t = t.slice(a, b);
       if (!t) { return; }
       var r = sp.getBoundingClientRect();
@@ -283,6 +285,115 @@
       out += t; prev = { sp: sp, r: r };
     });
     return tidy(out);
+  }
+
+  /* ---------- matching text across the PDF, the translation and saved sentences.
+     "key" = lowercase letters, digits and 한글 only, so spaces, line breaks, hyphens, ligatures and punctuation don't matter ---------- */
+  var KEY_RE = /[a-z0-9가-힣]/;
+  function charKey(ch) { if (LIGS[ch]) { return LIGS[ch]; } var l = ch.toLowerCase(); return l.length === 1 && KEY_RE.test(l) ? l : ""; }
+  function keyOf(s) { return String(s || "").replace(/[ﬀ-ﬆ]/g, function (c) { return LIGS[c] || c; }).toLowerCase().replace(/[^a-z0-9가-힣]/g, ""); }
+  /* where does needle nd sit in hay (both keys)? → list of [start, end). Exact match first; otherwise anchor on the first / last
+     12 chars and grow while they agree (a sentence cut by a page or column, or a few letters the PDF wrote differently) */
+  function findKey(hay, nd) {
+    if (!hay || nd.length < 4) { return null; }
+    var i = hay.indexOf(nd);
+    if (i !== -1) { return [[i, i + nd.length]]; }
+    if (nd.length < 24) { return null; }
+    var A = 12, rs = [];
+    var s = hay.indexOf(nd.slice(0, A));
+    if (s !== -1) { var k = A; while (k < nd.length && s + k < hay.length && hay[s + k] === nd[k]) { k++; } rs.push([s, s + k]); }
+    var e = hay.lastIndexOf(nd.slice(-A));
+    if (e !== -1) { var j = e + A, k2 = A; while (k2 < nd.length && j - k2 - 1 >= 0 && hay[j - k2 - 1] === nd[nd.length - k2 - 1]) { k2++; } rs.push([j - k2, j]); }
+    rs.sort(function (x, y) { return x[0] - y[0]; });
+    if (rs.length === 2 && rs[1][0] <= rs[0][1]) { rs = [[rs[0][0], Math.max(rs[0][1], rs[1][1])]]; }
+    /* a partial match must be a real piece of the sentence, not just a shared opening word */
+    rs = rs.filter(function (r) { return r[1] - r[0] >= Math.min(30, nd.length) || r[1] - r[0] >= nd.length / 2; });
+    return rs.length ? rs : null;
+  }
+  function sentences(s) {
+    return String(s || "").replace(/([.?!])(["”’)]?)\s+(?=[A-Z“"(가-힣])/g, "$1$2\u0001").split("\u0001").map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+  /* the other-language sentence(s) for a dragged sentence: find its paragraph in the translation, then the same sentence
+     number in the other language. When the two paragraphs don't have the same number of sentences, give the whole paragraph.
+     src = "en" (PDF or English line) → Korean; "ko" → English. row = the paragraph index when known */
+  function pairFor(tr, h, src, row) {
+    if (!tr || !tr.length || !h || !h.text) { return null; }
+    var from = src === "ko" ? "ko" : "en", to = from === "en" ? "ko" : "en", nd = keyOf(h.text);
+    var cands = row !== undefined && row !== null ? [row] : tr.map(function (t, i) { return i; }).filter(function (i) { return !h.page || !tr[i].page || tr[i].page === h.page || tr[i].page === h.page + 1; });
+    var best = null;
+    cands.forEach(function (i) {
+      var t = tr[i]; if (!t || !t[from] || !t[to]) { return; }
+      var rs = findKey(keyOf(t[from]), nd); if (!rs) { return; }
+      var len = rs.reduce(function (a, r) { return a + r[1] - r[0]; }, 0);
+      if (!best || len > best.len) { best = { i: i, rs: rs, len: len }; }
+    });
+    if (!best) { return null; }
+    var t0 = tr[best.i], A = sentences(t0[from]), B = sentences(t0[to]);
+    var lo = best.rs[0][0], hi = best.rs[best.rs.length - 1][1], total = keyOf(t0[from]).length;
+    if (lo <= 3 && hi >= total - 3) { return { text: t0[to], aligned: true }; }
+    if (A.length !== B.length) {
+      /* the translation merged or split sentences: take the other-language sentence(s) at the same place in the paragraph
+         (a best guess, so it is kept but not highlighted) */
+      var tot2 = keyOf(t0[to]).length, f0 = lo / total, f1 = hi / total, at2 = 0, near = [];
+      B.forEach(function (s0, j) {
+        var k = keyOf(s0).length, a = at2 / tot2, b = (at2 + k) / tot2; at2 += k;
+        var ov = Math.min(b, f1) - Math.max(a, f0);
+        if (ov > 0 && (ov >= (b - a) * 0.4 || ov >= (f1 - f0) * 0.4)) { near.push(s0); }
+      });
+      return { text: near.length ? near.join(" ") : t0[to], aligned: false };
+    }
+    var pos = 0, pick = [];
+    A.forEach(function (s0, j) {
+      var k = keyOf(s0).length, a = pos, b = pos + k; pos = b;
+      var ov = Math.min(b, hi) - Math.max(a, lo);
+      if (ov > 0 && (ov >= 6 || ov >= k / 2)) { pick.push(j); }
+    });
+    if (!pick.length) { return { text: t0[to], aligned: false }; }
+    return { text: pick.map(function (j) { return B[j]; }).join(" "), aligned: true };
+  }
+  /* the texts of a saved sentence that should glow: what I dragged, plus its matched other-language sentence */
+  function needlesOf(h) {
+    var out = [h.text];
+    if (h.pair) { out.push(h.orig || "", h.ko || ""); }
+    return out.map(keyOf).filter(function (k) { return k.length >= 4; });
+  }
+  /* 형광펜: wrap every part of root's text that matches one of the needle keys in <mark class="lit-mark"> (old marks removed first) */
+  function markText(root, nds) {
+    Array.prototype.forEach.call(root.querySelectorAll("mark.lit-mark"), function (m) { m.parentNode.replaceChild(document.createTextNode(m.textContent), m); });
+    root.normalize();
+    if (!nds.length) { return 0; }
+    var nodes = [], key = "", map = [];
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n;
+    while ((n = w.nextNode())) {
+      var ni = nodes.push(n) - 1, s = n.nodeValue;
+      for (var c = 0; c < s.length; c++) { var kc = charKey(s[c]); for (var q = 0; q < kc.length; q++) { key += kc[q]; map.push([ni, c]); } }
+    }
+    var spans = {};
+    nds.forEach(function (nd) {
+      (findKey(key, nd) || []).forEach(function (r) {
+        for (var x = r[0]; x < r[1]; x++) {
+          var m = map[x], sp = spans[m[0]] || (spans[m[0]] = []);
+          var last = sp[sp.length - 1];
+          if (last && last[2] === r && m[1] >= last[0]) { last[1] = m[1] + 1; } else { sp.push([m[1], m[1] + 1, r]); }
+        }
+      });
+    });
+    var count = 0;
+    Object.keys(spans).forEach(function (ni2) {
+      var node = nodes[ni2], s2 = node.nodeValue;
+      var iv = spans[ni2].map(function (a) { return [a[0], a[1]]; }).sort(function (a, b) { return a[0] - b[0]; });
+      var merged = [];
+      iv.forEach(function (a) { var l = merged[merged.length - 1]; if (l && a[0] <= l[1]) { l[1] = Math.max(l[1], a[1]); } else { merged.push(a.slice()); } });
+      var frag = document.createDocumentFragment(), at = 0;
+      merged.forEach(function (a) {
+        if (a[0] > at) { frag.appendChild(document.createTextNode(s2.slice(at, a[0]))); }
+        var mk = document.createElement("mark"); mk.className = "lit-mark"; mk.textContent = s2.slice(a[0], a[1]);
+        frag.appendChild(mk); at = a[1]; count++;
+      });
+      if (at < s2.length) { frag.appendChild(document.createTextNode(s2.slice(at))); }
+      node.parentNode.replaceChild(frag, node);
+    });
+    return count;
   }
 
   /* APA reference pasted from Google Scholar ([인용] → APA) → fields.
@@ -325,6 +436,8 @@
       id: H.uid(), paperId: h.paperId, text: norm(h.text), orig: h.orig ? norm(h.orig) : "", page: h.page || null,
       section: SECTIONS.indexOf(h.section) !== -1 ? h.section : "기타", memo: h.memo || "", createdAt: new Date().toISOString()
     };
+    if (h.ko) { item.ko = norm(h.ko); }
+    if (h.pair && (item.orig || item.ko)) { item.pair = true; }
     if (h.figId) { item.fig = true; item.figId = h.figId; item.w = h.w || 0; item.h = h.h || 0; }
     return R(p).hl.get().then(function (snap) {
       var items = snap.exists && snap.data().items ? snap.data().items : [];
@@ -518,6 +631,7 @@
         }
         out.push({ kind: "quote", runs: [{ text: "“" + h.text + "” " }, { text: apaInText(paper, h.page), color: "3F6152" }] });
         if (h.orig) { out.push({ kind: "small", runs: "원문: " + h.orig }); }
+        if (h.ko) { out.push({ kind: "small", runs: "번역: " + h.ko }); }
         if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
       });
     });
@@ -722,6 +836,7 @@
       d.appendChild(el("div", "lit-hl-text", "“" + h.text + "”"));
     }
     if (h.orig) { d.appendChild(el("div", "lit-hl-orig", "원문 · " + h.orig)); }
+    if (h.ko) { d.appendChild(el("div", "lit-hl-orig lit-hl-ko", "번역 · " + h.ko)); }
     var citeText = opts.pageOnly ? (h.page ? "p. " + journalPage(paper, h.page) : "쪽 없음") : apaInText(paper, h.page) + (paper ? "" : " · 지워진 논문");
     var cite = el(opts.onGo && h.page ? "button" : "div", "lit-hl-cite", citeText);
     if (opts.onGo && h.page) { cite.type = "button"; cite.title = "PDF " + h.page + "쪽으로 가기"; cite.addEventListener("click", function () { opts.onGo(h); }); }
@@ -763,7 +878,8 @@
   }
 
   /* ---------- selection → save popup (PDF text and translation text) ---------- */
-  function selectionSaver(pane, p, getContext) {
+  /* pairFn(pending) → { orig } or { ko } (+ pair) : the matching sentence in the other language, from the translation */
+  function selectionSaver(pane, p, getContext, pairFn) {
     var pop = el("div", "lit-pop"); pop.hidden = true;
     var popLabel = el("span", "lit-pop-label", "이 문장 저장 →");
     pop.appendChild(popLabel);
@@ -833,6 +949,7 @@
         if (carry.orig || ctx.orig) { pending.orig = joinText(carry.orig, ctx.orig); }
         pending.page = carry.page || ctx.page;
       }
+      if (pairFn) { var pr = null; try { pr = pairFn(pending, !!(carry && carry.paperId === ctx.paperId)); } catch (e) { pr = null; } if (pr) { Object.assign(pending, pr); } }
       placePop(s.getRangeAt(0));
     }
     /* put the popup where I let go of the mouse, ABOVE the selected text when there's room,
@@ -901,6 +1018,11 @@
       var pg = node.closest && node.closest("[data-page]");
       var paperId = st(p).pdf && st(p).pdf.paperId;
       return pg && paperId ? { paperId: paperId, page: Number(pg.getAttribute("data-page")) } : null;
+    }, function (h) {
+      /* English dragged in the PDF → keep the matching Korean sentence from the translation too */
+      var tr = opts.translation && opts.translation(h.paperId);
+      var r = tr && pairFor(tr, h, "en");
+      return r ? { ko: r.text, pair: r.aligned } : null;
     });
     var observer = null, renderSeq = 0, curPage = 1, lastDoc = null, rendered = [];
 
@@ -1002,11 +1124,10 @@
     function markPage(pg) {
       var tl = pg.querySelector(".textLayer"); if (!tl) { return; }
       var n = Number(pg.getAttribute("data-page")), paperId = st(p).pdf && st(p).pdf.paperId;
-      var hs = st(p).hl.filter(function (h) { return !h.fig && h.paperId === paperId && h.page === n; }).map(function (h) { return norm(h.text).toLowerCase(); });
-      Array.prototype.forEach.call(tl.querySelectorAll("span"), function (sp) {
-        var t = norm(sp.textContent).toLowerCase();
-        sp.classList.toggle("lit-hl", t.length >= 4 && hs.some(function (h) { return h.indexOf(t) !== -1; }));
-      });
+      /* a sentence continued with [＋ 이어서] keeps the first part's page, so look one page back too */
+      var nds = [];
+      st(p).hl.forEach(function (h) { if (!h.fig && h.paperId === paperId && h.page && (h.page === n || h.page === n - 1)) { nds = nds.concat(needlesOf(h)); } });
+      markText(tl, nds);
     }
     function renderPage(pg) {
       var d = st(p).pdf; if (!d || pg.getAttribute("data-done") === String(renderSeq)) { return; }
@@ -1432,7 +1553,8 @@
     var status = el("p", "hint lit-status");
     left.body.appendChild(status);
     var right = ui.card(split, { tab: "Highlights", tone: "t-2", title: "모은 문장" });
-    viewer = pdfViewer(left.body, p, { openFile: ctl.openFile, connect: ctl.connect });
+    viewer = pdfViewer(left.body, p, { openFile: ctl.openFile, connect: ctl.connect,
+      translation: function (id) { var c0 = bar && bar.current(), d0 = sum && sum.data(); return c0 && c0.id === id && d0 ? d0.translation : null; } });
     side = hlSide(right.body, p, function (h) { if (st(p).pdf && st(p).pdf.paperId === h.paperId) { viewer.go(h.page); } else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; } });
 
     var sc = ui.card(view, { tab: "Summary", tone: "t-2", title: "요약", wide: true });
@@ -1563,7 +1685,7 @@
       });
       return blocks;
     }, function () { return "번역_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
-    var bar = paperBar(view, p, { word: word, onChange: function (paper) { show(paper); } });
+    var bar = paperBar(view, p, { word: word, onChange: function (paper) { show(paper); }, onHl: function () { if (viewer) { viewer.remark(); } markTr(); } });
 
     var split = el("div", "lit-split lit-tr-split");
     view.appendChild(split);
@@ -1597,11 +1719,18 @@
       var row = node.closest && node.closest(".lit-tr-row");
       if (!row || !cur) { return null; }
       var i = Number(row.getAttribute("data-i")), t = (data && data.translation || [])[i] || {};
-      var inKo = !!(node.closest && node.closest(".lit-tr-ko"));
-      return { paperId: cur.id, page: t.page || null, orig: inKo ? (t.en || "") : "" };
+      var inKo = st(p).mode === "ko" || !!(node.closest && node.closest(".lit-tr-ko"));
+      return { paperId: cur.id, page: t.page || null, src: inKo ? "ko" : "en", row: i };
+    }, function (h, joined) {
+      /* 번역문 → keep the matching English sentence; English line → keep the matching Korean sentence */
+      var tr = data && data.translation;
+      var r = tr && pairFor(tr, h, h.src, joined ? null : h.row);
+      if (!r) { return h.src === "ko" ? { orig: (tr && tr[h.row] || {}).en || "" } : null; }
+      return h.src === "ko" ? { orig: r.text, pair: r.aligned } : { ko: r.text, pair: r.aligned };
     });
     viewer = pdfViewer(left.body, p, {
       openFile: ctl.openFile, connect: ctl.connect,
+      translation: function (id) { return cur && cur.id === id && data ? data.translation : null; },
       onPage: function (n) { if (n !== pdfPage) { pdfPage = n; syncPage(false); } }
     });
     viewer.pane.addEventListener("drop", function (e) {
@@ -1636,7 +1765,20 @@
         });
         list.appendChild(row);
       });
+      markTr();
       syncPage(true);
+    }
+    /* 형광펜 on the translation: what I dragged here, and the matched sentence of what I dragged in the PDF */
+    function markTr() {
+      if (!cur) { return; }
+      var tr = data && data.translation || [];
+      var mine = st(p).hl.filter(function (h) { return !h.fig && h.paperId === cur.id; });
+      Array.prototype.forEach.call(list.querySelectorAll(".lit-tr-row"), function (row) {
+        var t = tr[Number(row.getAttribute("data-i"))] || {};
+        var nds = [];
+        mine.forEach(function (h) { if (!h.page || !t.page || h.page === t.page || h.page === t.page - 1) { nds = nds.concat(needlesOf(h)); } });
+        Array.prototype.forEach.call(row.children, function (cell) { markText(cell, nds); });
+      });
     }
     /* mark the rows of the PDF page I'm on; when 따라가기 is on, scroll the translation to that page */
     function syncPage(scroll) {
@@ -1697,7 +1839,7 @@
       if (f.q) { bits.push("검색 \"" + f.q + "\""); }
       return bits.length ? " · " + bits.join(" · ") : "";
     }
-    function base() { return st(p).hl.filter(function (h) { return (!f.paper || h.paperId === f.paper) && (!f.q || (h.text + " " + (h.orig || "") + " " + (h.memo || "")).toLowerCase().indexOf(f.q.toLowerCase()) !== -1); }); }
+    function base() { return st(p).hl.filter(function (h) { return (!f.paper || h.paperId === f.paper) && (!f.q || (h.text + " " + (h.orig || "") + " " + (h.ko || "") + " " + (h.memo || "")).toLowerCase().indexOf(f.q.toLowerCase()) !== -1); }); }
     function filtered() { return base().filter(function (h) { return !f.sec || h.section === f.sec; }); }
     function papersOf(items) {
       var seen = {};
@@ -1766,6 +1908,6 @@
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
-  App.lit = { findInDir: findInDir, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
+  App.lit = { findInDir: findInDir, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
     addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { st(p).pdf = null; }, buildDocx: buildDocx, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);

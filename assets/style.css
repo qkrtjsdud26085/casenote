@@ -1396,7 +1396,10 @@ body.lit-full-open { overflow: hidden; }
 .textLayer span.markedContent { top: 0; height: 0; }
 .textLayer ::selection { background: rgba(63, 97, 82, 0.32); }
 .textLayer br::selection { background: transparent; }
-.textLayer span.lit-hl { background: rgba(240, 196, 70, 0.42); border-radius: 2px; }
+.textLayer mark.lit-mark { background: rgba(240, 196, 70, 0.45); color: transparent; padding: 0; border-radius: 2px; }
+.lit-tr mark.lit-mark { background: rgba(240, 196, 70, 0.42); color: inherit; padding: 0; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.lit-tr mark.lit-mark::selection { background: rgba(63, 97, 82, 0.32); }
+.lit-hl-orig.lit-hl-ko { color: var(--ink-soft); font-family: inherit; }
 .lit-pop { position: absolute; z-index: 5; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; max-width: calc(100% - 8px); padding: 6px 8px; background: var(--surface); border: 1px solid var(--ink-soft); border-radius: 8px; box-shadow: 0 4px 14px rgba(var(--shadow-rgb), 0.18); }
 .lit-pop-label { font-size: 0.76rem; color: var(--ink-soft); margin-right: 2px; }
 .lit-pop .chip { font-family: var(--font-body); padding: 4px 10px; }
