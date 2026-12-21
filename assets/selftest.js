@@ -1064,6 +1064,12 @@
         ok("lit page prev", pgIn.value === "2", pgIn.value);
         pgIn.value = "86"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
         ok("lit page jump journal", pgIn.value === "3", pgIn.value);
+        var fullB = $("#view .lit-full-btn"), w0 = $("#view .lit-page[data-page='1']").offsetWidth;
+        fullB.click(); await sleep(400);
+        var w1 = $("#view .lit-page[data-page='1']").offsetWidth;
+        ok("lit full view opens", $("#view .lit-split").classList.contains("lit-full") && document.body.classList.contains("lit-full-open") && fullB.getAttribute("aria-pressed") === "true" && w1 > w0 && $("#view .lit-pg-in").value === "3", w0 + " → " + w1 + " page " + $("#view .lit-pg-in").value);
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(400);
+        ok("lit full view closes on Esc", !$("#view .lit-split").classList.contains("lit-full") && !document.body.classList.contains("lit-full-open") && $("#view .lit-pg-in").value === "3", $("#view .lit-pg-in").value);
         pgIn.value = "500"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(40);
         ok("lit page jump bad", pgIn.classList.contains("bad") && /중에서 적어 주세요/.test($("#view .lit-pg-tot").textContent));
         pgIn.value = "1"; $("#view .lit-pg-nav").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);

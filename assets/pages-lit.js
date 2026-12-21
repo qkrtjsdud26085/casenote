@@ -70,7 +70,7 @@
   }
   /* per-project memory while the site stays open: which paper is selected, the opened PDF */
   var S = {};
-  function savedZoom(p) { var z = Number(H.safeGet("hds_lit_zoom_" + p)); return z >= 0.5 && z <= 2.5 ? z : 1; }
+  function savedZoom(p) { var z = Number(H.safeGet("hds_lit_zoom_" + p)); return z >= 0.5 && z <= 3 ? z : 1; }
   function st(p) {
     if (!S[p]) { S[p] = { cur: H.safeGet("hds_lit_cur_" + p) || "", pdf: null, papers: [], hl: [], zoom: savedZoom(p), mode: "side" }; }
     return S[p];
@@ -675,7 +675,11 @@
     nav.appendChild(prev); nav.appendChild(pin); nav.appendChild(ptot); nav.appendChild(next);
     var zoom = el("span", "lit-zoom");
     zoom.appendChild(zo); zoom.appendChild(zl); zoom.appendChild(zi);
-    tools.appendChild(info); tools.appendChild(nav); tools.appendChild(zoom);
+    /* 크게 보기: PDF + 모은 문장 fill the window; drag-to-save works the same; Esc or the button returns */
+    var fullBtn = el("button", "tool-btn lit-full-btn", "⛶ 크게 보기"); fullBtn.type = "button";
+    fullBtn.title = "PDF를 화면 가득 크게 보기 (Esc로 돌아오기) · Ctrl + 마우스 휠로도 확대 · 축소";
+    fullBtn.setAttribute("aria-pressed", "false");
+    tools.appendChild(info); tools.appendChild(nav); tools.appendChild(zoom); tools.appendChild(fullBtn);
     parent.appendChild(tools);
     var pane = el("div", "lit-pane lit-pdf-pane");
     var pages = el("div", "lit-pages");
@@ -805,6 +809,12 @@
       var d = st(p).pdf; if (!d) { return; }
       var seq = ++renderSeq;
       if (observer) { observer.disconnect(); observer = null; }
+      /* re-layout of the same PDF (zoom · 크게 보기) keeps the spot I'm reading */
+      var keepFrac = 0;
+      if (lastDoc === d.doc) {
+        var pg0 = pages.querySelector(".lit-page[data-page='" + curPage + "']");
+        if (pg0 && pg0.offsetHeight) { keepFrac = Math.max(0, Math.min(1, (pane.scrollTop + 12 - pg0.offsetTop) / pg0.offsetHeight)); }
+      }
       d.doc.getPage(1).then(function (first) {
         if (seq !== renderSeq) { return; }
         clear(pages);
@@ -823,7 +833,7 @@
         }
         nav.hidden = false;
         rendered = [];
-        var frac = 0;
+        var frac = keepFrac;
         if (lastDoc !== d.doc) { lastDoc = d.doc; var sp = posOf(p, d.paperId); curPage = sp ? sp.page : 1; frac = sp ? sp.frac || 0 : 0; }
         var keep = Math.min(curPage, d.doc.numPages);
         if (keep > 1 || frac) { goPage(keep, frac); } else { pane.scrollTop = 0; curPage = 1; showPos(); }
@@ -835,8 +845,34 @@
       });
     }
     function setZoom(z) { st(p).zoom = z; H.safeSet("hds_lit_zoom_" + p, String(z)); layout(); }
-    zo.addEventListener("click", function () { setZoom(Math.max(0.5, Math.round((st(p).zoom - 0.15) * 100) / 100)); });
-    zi.addEventListener("click", function () { setZoom(Math.min(2.5, Math.round((st(p).zoom + 0.15) * 100) / 100)); });
+    function stepZoom(dir) { setZoom(Math.max(0.5, Math.min(3, Math.round((st(p).zoom + dir * 0.15) * 100) / 100))); }
+    zo.addEventListener("click", function () { stepZoom(-1); });
+    zi.addEventListener("click", function () { stepZoom(1); });
+    /* Ctrl + mouse wheel (or trackpad pinch) zooms the PDF instead of the whole page */
+    var wheelAcc = 0, wheelTimer = null;
+    pane.addEventListener("wheel", function (e) {
+      if (!e.ctrlKey || !st(p).pdf) { return; }
+      e.preventDefault();
+      wheelAcc += e.deltaY;
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(function () { var dir = wheelAcc < 0 ? 1 : -1; wheelAcc = 0; stepZoom(dir); }, 120);
+    }, { passive: false });
+    var full = false;
+    function setFull(on) {
+      if (full === on) { return; }
+      var box = pane.closest(".lit-split") || pane.parentNode;
+      full = on;
+      box.classList.toggle("lit-full", on); document.body.classList.toggle("lit-full-open", on);
+      fullBtn.textContent = on ? "✕ 크게 보기 닫기" : "⛶ 크게 보기"; fullBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      layout();
+    }
+    fullBtn.addEventListener("click", function () { setFull(!full); });
+    function onKey(e) {
+      if (!document.body.contains(pane)) { document.removeEventListener("keydown", onKey, true); return; }
+      if (full && e.key === "Escape" && saver.pop.hidden) { setFull(false); }
+    }
+    document.addEventListener("keydown", onKey, true);
+    App.unsubs.push(function () { document.removeEventListener("keydown", onKey, true); if (full) { document.body.classList.remove("lit-full-open"); } });
     pane.addEventListener("dragover", function (e) { e.preventDefault(); });
 
     return {

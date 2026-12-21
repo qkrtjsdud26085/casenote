@@ -1374,6 +1374,15 @@ body.cmp-full-open { overflow: hidden; }
 .lit-ref { padding-left: 2.2em; text-indent: -2.2em; font-size: 0.86rem; line-height: 1.65; overflow-wrap: anywhere; margin: 2px 0 6px; }
 .lit-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 0 22px; align-items: start; }
 .lit-split > .card { margin-top: 26px; }
+/* 크게 보기: PDF | 모은 문장 fill the window */
+.lit-split.lit-full { position: fixed; inset: 0; z-index: 1000; margin: 0; padding: 26px 18px 14px; background: var(--bg); grid-template-columns: minmax(0, 2.3fr) minmax(300px, 1fr); align-items: stretch; overflow: hidden; }
+.lit-split.lit-full > .card { margin-top: 0; min-height: 0; }
+.lit-full .lit-pane { height: calc(100vh - 200px); }
+.lit-full .lit-side-pane { height: calc(100vh - 210px); }
+body.lit-full-open { overflow: hidden; }
+.lit-full-btn { flex: none; }
+.lit-full-btn[aria-pressed="true"] { border-color: var(--accent-2); color: var(--accent-2-strong); }
+@media (max-width: 900px) { .lit-split.lit-full { grid-template-columns: minmax(0, 1fr); overflow: auto; } .lit-full .lit-side-pane { height: 40vh; } }
 .lit-pane { position: relative; height: 76vh; min-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
 .lit-pdf-tools { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .lit-pdf-info { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
