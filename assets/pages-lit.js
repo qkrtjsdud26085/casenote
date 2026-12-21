@@ -1053,6 +1053,28 @@
       curPage = n; showPos(); keepPos();
       return true;
     }
+    /* jump to where a paragraph starts on page n (found by its text in the text layer) and flash it briefly;
+       when the text isn't found, the page top is fine */
+    function goText(n, text) {
+      if (!goPage(n)) { return false; }
+      var nd = keyOf(text), tries = 0;
+      (function look() {
+        var pg = pages.querySelector(".lit-page[data-page='" + n + "']"), tl = pg && pg.querySelector(".textLayer");
+        if (!tl || !tl.querySelector("span")) { if (tries++ < 50) { setTimeout(look, 100); } return; }
+        var spans = Array.prototype.filter.call(tl.querySelectorAll("span"), function (sp) { return !sp.querySelector("span"); });
+        var key = "", owner = [];
+        spans.forEach(function (sp, i) { var k = keyOf(sp.textContent); key += k; for (var q = 0; q < k.length; q++) { owner.push(i); } });
+        var rs = findKey(key, nd);
+        if (!rs) { return; }
+        var hit = spans.slice(owner[rs[0][0]], owner[rs[0][1] - 1] + 1);
+        if (!hit.length) { return; }
+        pane.scrollTop += hit[0].getBoundingClientRect().top - pane.getBoundingClientRect().top - 48;
+        keepPos();
+        hit.forEach(function (sp) { sp.classList.add("lit-flash"); });
+        setTimeout(function () { hit.forEach(function (sp) { sp.classList.remove("lit-flash"); }); }, 1800);
+      })();
+      return true;
+    }
     function keepPos() {
       var d = st(p).pdf; if (!d) { return; }
       var pg = pages.querySelector(".lit-page[data-page='" + curPage + "']");
@@ -1346,6 +1368,7 @@
       },
       remark: function () { Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), markPage); },
       go: function (n) { return goPage(n); },
+      goText: function (n, text) { return goText(n, text); },
       page: function () { return st(p).pdf ? curPage : 0; },
       retry: function (paper) { if (paper && !(st(p).pdf && st(p).pdf.paperId === paper.id)) { return fromFolder(paper, true); } },
       layout: layout
@@ -1761,7 +1784,11 @@
         row.addEventListener("click", function () {
           var s0 = window.getSelection && window.getSelection();
           if (s0 && !s0.isCollapsed) { return; }
-          if (t.page && st(p).pdf && cur && st(p).pdf.paperId === cur.id) { viewer.go(t.page); }
+          if (t.page && st(p).pdf && cur && st(p).pdf.paperId === cur.id) {
+            /* I picked this paragraph: move only the PDF; the translation stays where I clicked (no 따라가기 jump) */
+            pdfPage = t.page; markCur();
+            viewer.goText(t.page, t.en || "");
+          }
         });
         list.appendChild(row);
       });
@@ -1781,9 +1808,13 @@
       });
     }
     /* mark the rows of the PDF page I'm on; when 따라가기 is on, scroll the translation to that page */
-    function syncPage(scroll) {
+    function markCur() {
       var n = st(p).pdf && cur && st(p).pdf.paperId === cur.id ? pdfPage : 0;
       Array.prototype.forEach.call(list.querySelectorAll(".lit-tr-row"), function (r) { r.classList.toggle("cur", !!n && Number(r.getAttribute("data-page")) === n); });
+      return n;
+    }
+    function syncPage(scroll) {
+      var n = markCur();
       if (!follow || !n) { return; }
       var heads = list.querySelectorAll(".lit-tr-page"), target = null;
       Array.prototype.forEach.call(heads, function (h) { if (Number(h.getAttribute("data-page")) <= n) { target = h; } });

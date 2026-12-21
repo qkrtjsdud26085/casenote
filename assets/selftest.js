@@ -1139,6 +1139,14 @@
           var hTr = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).slice(-1)[0] || {};
           ok("lit translation drag saves both", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).length === nTr + 1 && hTr.text === "문항은 묶였다." && hTr.orig === "Items were grouped." && hTr.pair === true && hTr.page === 1, JSON.stringify(hTr));
           ok("lit translation marked", ($$("#view .lit-tr-row")[0].querySelector(".lit-tr-ko mark.lit-mark") || {}).textContent === "문항은 묶였다" && !!$$("#view .lit-tr-row")[0].querySelector(".lit-tr-en mark.lit-mark"), $$("#view .lit-tr-row")[0].innerHTML);
+          /* click a paragraph → the PDF goes to where that paragraph is and flashes it; the translation doesn't jump */
+          await App.setDoc(L.refs("ias").paper(litId), { translation: [{ page: 1, en: "Items were grouped.", ko: "문항은 묶였다." }, { page: 2, en: "Indirect aggression page 2", ko: "간접 공격 2쪽" }] }); await sleep(200);
+          var trp = $("#view .lit-tr-pane"); trp.style.height = "60px"; trp.scrollTop = 30; await sleep(60); var trTop = trp.scrollTop;
+          $$("#view .lit-tr-row")[1].click();
+          for (var fw = 0; fw < 40 && !$("#view .lit-page[data-page='2'] .textLayer span.lit-flash"); fw++) { await sleep(100); }
+          await sleep(150);
+          ok("lit translation row → paragraph", $("#view .lit-pg-in").value === "2" && !!$("#view .lit-page[data-page='2'] .textLayer span.lit-flash") && trp.scrollTop === trTop && $$("#view .lit-tr-row")[1].classList.contains("cur"), $("#view .lit-pg-in").value + " / tr " + trTop + "→" + trp.scrollTop);
+          trp.style.height = "";
           /* 그림 · 표 캡처: drag a box on page 1 → save to 방법 */
           $("#view .lit-cap-btn").click(); await sleep(30);
           ok("lit capture mode", $("#view .lit-pdf-pane").classList.contains("lit-capturing") && $("#view .lit-cap-btn").getAttribute("aria-pressed") === "true");

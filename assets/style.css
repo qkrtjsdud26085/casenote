@@ -1517,3 +1517,4 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-carry-in { margin-top: 6px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 5px 6px 5px 12px; font-size: 0.78rem; color: var(--ink); background: var(--surface); border: 1px solid var(--accent-2); border-radius: 999px; box-shadow: 0 3px 10px rgba(var(--shadow-rgb), 0.16); }
 .lit-carry-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lit-pop .lit-pop-more { border-style: dashed; }
+.textLayer span.lit-flash { background: rgba(63, 97, 82, 0.28); border-radius: 2px; }
