@@ -1084,6 +1084,8 @@
           var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(rg);
           $("#view .lit-pdf-pane").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await sleep(60);
           ok("lit pop shows", !$("#view .lit-pop").hidden);
+          var popR = $("#view .lit-pop").getBoundingClientRect(), selR = rg.getBoundingClientRect();
+          ok("lit pop doesn't cover the selection", popR.bottom <= selR.top + 1 || popR.top >= selR.bottom - 1, "pop " + Math.round(popR.top) + "-" + Math.round(popR.bottom) + " / sel " + Math.round(selR.top) + "-" + Math.round(selR.bottom));
           var saveChip = $$("#view .lit-pop .chip").filter(function (b) { return b.getAttribute("data-sec") === "서론"; })[0];
           saveChip.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
           saveChip.click(); await sleep(150);
@@ -1162,6 +1164,9 @@
               var sl2 = window.getSelection(); sl2.removeAllRanges(); sl2.addRange(rg2);
               $("#view .lit-pdf-pane").dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await sleep(60);
             };
+            await dragSpan(1);
+            $("#view .lit-page[data-page='1']").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); await sleep(20);
+            ok("lit pop hides when a new drag starts", $("#view .lit-pop").hidden);
             await dragSpan(1);
             $("#view .lit-pop .lit-pop-more").click(); await sleep(40);
             ok("lit carry keeps first part", $("#view .lit-pop").hidden && !$("#view .lit-pdf-pane .lit-carry").hidden && /이어 붙이는 중 \(1부분\)/.test($("#view .lit-pdf-pane .lit-carry").textContent) && window.getSelection().isCollapsed, $("#view .lit-pdf-pane .lit-carry").textContent);

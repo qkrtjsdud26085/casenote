@@ -833,14 +833,31 @@
         if (carry.orig || ctx.orig) { pending.orig = joinText(carry.orig, ctx.orig); }
         pending.page = carry.page || ctx.page;
       }
-      var r = s.getRangeAt(0).getBoundingClientRect(), box = pane.getBoundingClientRect();
-      pop.hidden = false;
-      var left = Math.max(4, Math.min(r.left - box.left + pane.scrollLeft, pane.clientWidth - pop.offsetWidth - 4));
-      pop.style.left = left + "px";
-      pop.style.top = (r.bottom - box.top + pane.scrollTop + 6) + "px";
+      placePop(s.getRangeAt(0));
     }
-    pane.addEventListener("mouseup", function (e) { if (pop.contains(e.target)) { return; } setTimeout(check, 10); });
-    pane.addEventListener("keyup", function (e) { if (e.shiftKey) { setTimeout(check, 10); } });
+    /* put the popup where I let go of the mouse, ABOVE the selected text when there's room,
+       so the lines below (where I keep reading and dragging) stay visible */
+    var lastX = null;
+    function placePop(range) {
+      var box = pane.getBoundingClientRect(), all = range.getClientRects ? Array.prototype.filter.call(range.getClientRects(), function (q) { return q.width > 0 && q.height > 0; }) : [];
+      var r = range.getBoundingClientRect(), first = all[0] || r, last = all[all.length - 1] || r;
+      pop.hidden = false;
+      var w = pop.offsetWidth, hgt = pop.offsetHeight;
+      var x = lastX !== null ? lastX : last.right;
+      var left = Math.max(4, Math.min(x - box.left + pane.scrollLeft - w / 2, pane.scrollLeft + pane.clientWidth - w - 4));
+      var above = first.top - box.top - hgt - 8;
+      var top = above >= 4 ? above : last.bottom - box.top + 8;
+      pop.style.left = left + "px";
+      pop.style.top = (top + pane.scrollTop) + "px";
+      pop.classList.toggle("below", above < 4);
+    }
+    /* starting a new drag hides the popup so it never sits on top of the text I'm selecting */
+    pane.addEventListener("mousedown", function (e) {
+      if (pop.contains(e.target) || e.button !== 0) { return; }
+      if (!pop.hidden) { pop.hidden = true; pending = null; }
+    });
+    pane.addEventListener("mouseup", function (e) { if (pop.contains(e.target)) { return; } lastX = e.clientX || null; setTimeout(check, 10); });
+    pane.addEventListener("keyup", function (e) { if (e.shiftKey) { lastX = null; setTimeout(check, 10); } });
     document.addEventListener("keydown", function esc(e) {
       if (!document.body.contains(pane)) { document.removeEventListener("keydown", esc); return; }
       if (e.key === "Escape") { pending = null; pop.hidden = true; setCarry(null); }
