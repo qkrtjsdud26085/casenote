@@ -1015,6 +1015,10 @@
     await L.importJson("ias", litIn); await sleep(150);
     var litPapers = (window.__MOCK_STORE["research/lit_ias"] || {}).papers || [];
     ok("lit import once", litPapers.length === 1 && litPapers[0].title === pr.title, JSON.stringify(litPapers));
+    /* 한국 / 해외 논문 분석 each list only their own papers; the tests move this paper between them */
+    var setLitLang = async function (l) { var ps0 = ((window.__MOCK_STORE["research/lit_ias"] || {}).papers || []).map(function (x) { return Object.assign({}, x, { lang: l }); }); await App.setDoc(L.refs("ias").list, { papers: ps0 }); await sleep(150); };
+    ok("lit 한국 tab hides foreign paper", $$("#view .lit-prow").length === 0 && /아직 한국 논문이 없어요/.test($("#view .lit-plist").textContent) && L.sideOf({ lang: "en" }) === "en" && L.sideOf({ title: "간접공격 척도" }) === "ko" && L.sideOf({ title: "Indirect aggression" }) === "en", $("#view .lit-plist").textContent);
+    await setLitLang("ko");
     ok("lit summary shown", $$("#view .lit-prow").length === 1 && $("#view .lit-prow-cite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-prow-title").textContent) && $("#view .lit-prow").classList.contains("active") && $("#view .lit-fit") && $("#view .lit-fit").textContent === "3요인 구조 근거" && /서론 요약/.test($("#view .lit-sum-pane").textContent) && /한계 요약/.test($("#view .lit-sum-pane").textContent), $("#view .lit-plist").textContent + " / " + $("#view .lit-sum-pane").textContent);
     var litId = litPapers[0] && litPapers[0].id;
     await L.addHighlight("ias", { paperId: litId, text: "Items were\n grouped into three sub-\nscales", page: 4, section: "방법" });
@@ -1026,6 +1030,7 @@
     ok("lit font size", fsBefore === "100%" && $("#view .lit-fs-val").textContent === "120%" && getComputedStyle($("#view .lit-side-in")).zoom === "1.2" && localStorage.getItem("hds_lit_fs") === "1.2", $("#view .lit-fs-val").textContent + " " + getComputedStyle($("#view .lit-side-in")).zoom);
     $("#view .lit-fs-down").click(); $("#view .lit-fs-down").click(); await sleep(30);
     $("#view .lit-info-btn").click(); await sleep(40);
+    ok("lit info side choice", !!$("#view .lit-lang-sel") && $("#view .lit-lang-sel").value === "ko" && $$("#view .lit-lang-sel option").map(function (o) { return o.textContent; }).join("|") === "한국 논문|해외 논문");
     ok("lit info title on top", !!$("#view .lit-info-top input") && /Measuring/.test($("#view .lit-info-top input").value) && !$("#view .lit-info-more input[value*=Measuring]") && !$("#view .lit-info-top").closest("details"), ($("#view .lit-info-top input") || {}).value);
     var apaIn = $("#view .lit-apa-in");
     apaIn.value = "Forrest, S., Eatough, V., & Shevlin, M. (2005). Measuring adult indirect aggression: The development and psychometric assessment of the indirect aggression scales. Aggressive Behavior, 31(1), 84-97.";
@@ -1033,6 +1038,7 @@
     ok("lit apa paste fills", /읽었어요 · 저자 3명 · 쪽 84-97/.test($("#view .lit-apa-msg").textContent) && /psychometric assessment/.test($("#view .lit-info-prev").textContent), $("#view .lit-apa-msg").textContent);
     $("#view .lit-info-form").dispatchEvent(new Event("submit", { cancelable: true, bubbles: true })); await sleep(120);
     ok("lit apa paste saved", /psychometric assessment of the indirect aggression scales$/.test(((window.__MOCK_STORE["research/lit_ias"] || {}).papers || [])[0].title) && $("#view .lit-info").hidden, JSON.stringify((window.__MOCK_STORE["research/lit_ias"] || {}).papers));
+    await setLitLang("en");
     await go("lit-ias-tr"); await sleep(150);
     ok("lit translation", $$("#view .lit-tr-row").length === 2 && $$("#view .lit-tr-page").length === 2 && /문항은 묶였다/.test($("#view .lit-tr").textContent) && !!$("#view .lit-tr-split .lit-pdf-pane") && !!$("#view .page-tabs .lit-open-hand"));
     var trFullB = $("#view .lit-tr-full-btn"); trFullB.click(); await sleep(60);
@@ -1057,8 +1063,28 @@
     $$("#view .lit-chips .chip")[1].click(); await sleep(30);
     ok("lit filter", $$("#view .lit-hl-item").length === 0 && !!$("#view .lit-hl-list .empty-state"));
     $$("#view .lit-chips .chip")[0].click(); await sleep(30);
+    var hps = $("#view .lit-hl-tools .lit-select");
+    ok("lit hl side groups", Array.prototype.map.call(hps.querySelectorAll("optgroup"), function (g) { return g.label; }).join("|") === "한국 논문|해외 논문" && $("#view .lit-hl-pside").textContent === "해외", hps.innerHTML);
+    hps.value = "@ko"; change(hps); await sleep(40);
+    var nKo = $$("#view .lit-hl-item").length;
+    hps.value = "@en"; change(hps); await sleep(40);
+    ok("lit hl filter by side", nKo === 0 && $$("#view .lit-hl-item").length === 1, nKo + " / " + $$("#view .lit-hl-item").length);
+    hps.value = ""; change(hps); await sleep(40);
     var hsel = $("#view .lit-hl-sec"); hsel.value = "논의"; change(hsel); await sleep(80);
     ok("lit change section", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [])[0].section === "논의");
+    /* ✎ fix a collected sentence by hand */
+    $("#view .lit-hl-editbtn").click(); await sleep(40);
+    var edT = $("#view .lit-hl-edit-text");
+    ok("lit edit opens", !!edT && edT.value === "Items were grouped into three subscales" && document.activeElement === edT, edT && edT.value);
+    edT.value = "Items were grouped into three sub-scales (edited)"; edT.dispatchEvent(new Event("input", { bubbles: true }));
+    $("#view .lit-hl-edit-save").click(); await sleep(150);
+    var edH = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [])[0] || {};
+    ok("lit edit saved", edH.text === "Items were grouped into three sub-scales (edited)" && edH.raw === "Items were grouped into three subscales" && !$("#view .lit-hl-edit-text") && /\(edited\)/.test($("#view .lit-hl-text").textContent), JSON.stringify(edH));
+    $("#view .lit-hl-text").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await sleep(40);
+    ok("lit edit by double-click", !!$("#view .lit-hl-edit-text"));
+    $("#view .lit-hl-edit-text").value = "버릴 글"; $("#view .lit-hl-edit-text").dispatchEvent(new Event("input", { bubbles: true }));
+    $("#view .lit-hl-edit-text").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(40);
+    ok("lit edit cancel", !$("#view .lit-hl-edit-text") && /\(edited\)/.test($("#view .lit-hl-text").textContent) && ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [])[0].text === edH.text);
     await go("lit-diss-hl"); await sleep(120);
     ok("lit diss separate", $$("#view .lit-hl-item").length === 0 && /아직 모은 문장이 없어요/.test($("#view .lit-hl-list").textContent));
     if (libsOk) {
@@ -1069,6 +1095,7 @@
       var pjsOk = false; try { await Promise.race([L.loadPdfjs(), sleep(10000).then(function () { throw new Error("timeout"); })]); pjsOk = true; } catch (e) { pjsOk = false; }
       ok("lit pdf.js load (cdnjs)", pjsOk);
       if (pjsOk) {
+        await setLitLang("ko");
         await go("lit-ias"); await sleep(150);
         var tdoc = await PDFLib.PDFDocument.create();
         var tfont = await tdoc.embedFont(PDFLib.StandardFonts.Helvetica);
@@ -1132,7 +1159,10 @@
           var cv3 = $("#view .lit-page canvas");
           ok("lit sharp canvas", cv3 && cv3.width >= 2 * parseFloat(cv3.style.width) - 1, cv3 && (cv3.width + " / " + cv3.style.width));
           ok("lit no drag hint", !/글을 드래그하면/.test($("#view .lit-status").textContent), $("#view .lit-status").textContent);
+          var koPdf = L.slot("ias", "ko").pdf;
+          await setLitLang("en");
           await go("lit-ias-tr");
+          ok("lit 해외 tab has its own pdf slot", !!koPdf && L.slot("ias", "ko").pdf === koPdf && L.slot("ias", "en") !== L.slot("ias", "ko"));
           for (var tw = 0; tw < 100 && !$("#view .lit-tr-split .lit-page canvas"); tw++) { await sleep(100); }
           ok("lit translation shows pdf", $$("#view .lit-tr-split .lit-page").length === 3 && $$("#view .lit-tr-row").length === 2, $$("#view .lit-tr-split .lit-page").length + " pages");
           $$("#view .lit-tr-row")[0].click(); await sleep(150);
@@ -1192,6 +1222,7 @@
             aEl.blur(); await sleep(250);
             ok("lit memo saved after redraw", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).some(function (x) { return x.id === lastId && x.memo === "아직 저장 안 한 메모"; }));
             /* [＋ 이어서]: a sentence cut by a page break — drag page 1, keep it, drag page 2 → one saved sentence on page 1 */
+            await setLitLang("ko");
             await go("lit-ias");
             for (var cw3 = 0; cw3 < 60 && !$("#view .lit-page[data-page='1'] .textLayer span"); cw3++) { await sleep(100); }
             var dragSpan = async function (n) {

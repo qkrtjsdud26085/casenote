@@ -1557,3 +1557,13 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .obs-row:last-child { border-bottom: 0; }
 .obs-open { color: var(--ink); text-decoration: none; word-break: break-all; }
 .obs-open:hover { text-decoration: underline; }
+/* 선행 논문 분석: 모은 문장 고치기 · 한국/해외 표시 */
+.lit-hl-editbox { display: grid; gap: 6px; margin: 4px 0 6px; }
+.lit-hl-editbox textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.86rem; line-height: 1.5; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); resize: vertical; }
+.lit-hl-editbox textarea:focus { outline: 2px solid var(--accent-2-strong); outline-offset: 0; }
+.lit-hl-edit-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lit-hl-item.editing { background: color-mix(in srgb, var(--accent-2-strong) 6%, transparent); }
+.lit-hl-text[title] { cursor: text; }
+.lit-hl-pside { font-size: 0.7rem; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted, #777); white-space: nowrap; }
+.lit-hl-pside.en { border-color: var(--accent-2-strong); color: var(--accent-2-strong); }
+.lit-f-lang select { width: 100%; }
