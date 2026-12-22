@@ -1008,7 +1008,7 @@
     ok("lit mark text", mn === 2 && Array.prototype.map.call(mdiv.querySelectorAll("mark.lit-mark"), function (m) { return m.textContent; }).join("|") === "Indirect ag|gression" && mdiv.textContent === "Hello world. Indirect aggression is common." && L.markText(mdiv, []) === 0 && !mdiv.querySelector("mark"), mdiv.innerHTML);
     ok("lit tidy korean", L.tidy("측정 도구\n를 사용했다 .") === "측정 도구를 사용했다." && L.tidy("간 접 공 격 척도의 타당화\n연구") === "간접공격 척도의 타당화 연구" && L.tidy("그 후 이 연구는\n성인을 대상으로 하였다") === "그 후 이 연구는 성인을 대상으로 하였다", L.tidy("측정 도구\n를 사용했다 ."));
     await go("lit-ias"); await sleep(120);
-    ok("lit page empty", !!$("#view .lit-drop") && !$("#view .lit-select") && !!$("#view .lit-plist .empty-state") && $("#view .page-tabs .lit-open-hand").textContent === "PDF 열기" && !!$("#view .lit-sum-card .lit-json-input") && $$("#view .card").map(function (x) { return (x.querySelector(".tab-label") || {}).textContent; }).join("|") === "PDF|Highlights|Summary|Papers" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "분석|번역 전문|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
+    ok("lit page empty", !!$("#view .lit-drop") && !$("#view .lit-select") && !!$("#view .lit-plist .empty-state") && $("#view .page-tabs .lit-open-hand").textContent === "PDF 열기" && !!$("#view .lit-sum-card .lit-json-input") && $$("#view .card").map(function (x) { return (x.querySelector(".tab-label") || {}).textContent; }).join("|") === "PDF|Highlights|Summary|Papers" && $$("#view .page-tab").map(function (a) { return a.textContent; }).join("|") === "한국 논문 분석|해외 논문 분석|모은 문장" && /요약이 보여요|요약이 없어요/.test($("#view .lit-sum-pane").textContent));
     ok("lit menu label", $$("#subnav .sub-item").filter(function (a) { return /^lit-(ias|diss)$/.test(a.getAttribute("data-page")); }).map(function (a) { return a.textContent; }).join("|") === "IAS 척도 타당화|비선형 공격성 임계점" && /선행 논문 분석/.test($("#subnav .sub-row").textContent));
     var litIn = { project: "ias", paper: Object.assign({}, pr, { file: "Forrest2005.pdf", lang: "en" }), summary: { fit: ["3요인 구조 근거"], intro: "서론 요약", method: "방법 요약", meaning: "의의 요약", limits: "한계 요약" }, translation: [{ page: 1, en: "Items were grouped.", ko: "문항은 묶였다." }, { page: 2, en: "Second.", ko: "둘째." }] };
     await L.importJson("ias", litIn); await sleep(150);
@@ -1035,6 +1035,10 @@
     ok("lit apa paste saved", /psychometric assessment of the indirect aggression scales$/.test(((window.__MOCK_STORE["research/lit_ias"] || {}).papers || [])[0].title) && $("#view .lit-info").hidden, JSON.stringify((window.__MOCK_STORE["research/lit_ias"] || {}).papers));
     await go("lit-ias-tr"); await sleep(150);
     ok("lit translation", $$("#view .lit-tr-row").length === 2 && $$("#view .lit-tr-page").length === 2 && /문항은 묶였다/.test($("#view .lit-tr").textContent) && !!$("#view .lit-tr-split .lit-pdf-pane") && !!$("#view .page-tabs .lit-open-hand"));
+    var trFullB = $("#view .lit-tr-full-btn"); trFullB.click(); await sleep(60);
+    ok("lit translation full", $("#view .lit-tr-split").classList.contains("lit-full-tr") && $("#view .lit-tr-split").classList.contains("lit-full") && document.body.classList.contains("lit-full-open") && trFullB.getAttribute("aria-pressed") === "true");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await sleep(60);
+    ok("lit translation full closes", !$("#view .lit-tr-split").classList.contains("lit-full") && !document.body.classList.contains("lit-full-open") && trFullB.textContent === "⛶ 크게 보기");
     $$("#view .lit-modes .chip")[0].click(); await sleep(30);
     ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only") && $$("#view .lit-modes .chip")[0].textContent === "번역만");
     $$("#view .lit-modes .chip")[1].click(); await sleep(30);
@@ -1046,7 +1050,7 @@
     var fhit = await L.findInDir(fdir, "Forrest2005.pdf", 2), fmiss = await L.findInDir(fdir, "none.pdf", 2);
     ok("lit folder finds pdf in sub-folders", !!fhit && fhit.name === "Forrest2005.pdf" && fmiss === null);
     await go("lit-ias-hl"); await sleep(150);
-    ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales”" && $("#view .lit-hl-cite").textContent === "p. 87" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
+    ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales” p. 87" && $("#view .lit-hl-cite").textContent === "p. 87" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
     var hlActs = $("#view .lit-hl-acts-top");
     ok("lit highlights one card per paper, buttons on top", $$("#view .lit-hl-paper").length === 1 && $("#view .lit-hl-pcite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-hl-ptitle").textContent) && !!hlActs && /Word로 저장/.test(hlActs.textContent) && /JSON 내보내기/.test(hlActs.textContent) && !!(hlActs.compareDocumentPosition($("#view .lit-hl-list")) & Node.DOCUMENT_POSITION_FOLLOWING), $("#view .lit-hl-list").textContent);
     ok("lit chips", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|"));

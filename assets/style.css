@@ -1422,6 +1422,12 @@ body.lit-full-open { overflow: hidden; }
 .lit-tr.ko-only .lit-tr-en { display: none; }
 .lit-tr-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .lit-tr-tools .lit-modes { margin-bottom: 0; }
+.lit-tr-tools-r { display: flex; align-items: center; gap: 6px; }
+.lit-split.lit-full.lit-full-tr { grid-template-columns: minmax(0, 1fr) minmax(360px, 1.5fr); }
+.lit-full-tr .lit-tr-hint { display: none; }
+.lit-full-tr .lit-tr-pane { height: calc(100vh - 170px); }
+.lit-full-tr .lit-tr-row { font-size: 1rem; }
+.lit-tr-full-btn[aria-pressed="true"] { border-color: var(--accent-2); color: var(--accent-2-strong); }
 .lit-tr-hint { margin-top: 8px; }
 .lit-drop-act { margin-top: 10px; }
 .lit-folder-btn { margin-left: 14px; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1429,13 +1435,20 @@ body.lit-full-open { overflow: hidden; }
 .lit-hl-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .lit-q { flex: 1 1 200px; min-width: 0; }
 .lit-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-.lit-hl-item { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin-bottom: 8px; background: var(--bg); }
+.lit-hl-item { position: relative; padding: 7px 4px 6px 18px; border-top: 1px dashed var(--line); }
+.lit-hl-item:first-child { border-top: 0; }
+.lit-hl-item::before { content: "•"; position: absolute; left: 5px; top: 7px; color: var(--accent-2); font-weight: 700; line-height: 1.65; }
 .lit-hl-text { font-size: 0.9rem; line-height: 1.65; }
 .lit-hl-orig { font-size: 0.78rem; color: var(--ink-soft); line-height: 1.55; margin-top: 4px; font-family: var(--font-display); }
-.lit-hl-cite { font-size: 0.8rem; color: var(--accent-2-strong); margin-top: 4px; }
-.lit-hl-meta { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-.lit-hl-sec { flex: none; padding: 4px 6px; font-size: 0.78rem; }
-.lit-hl-memo { flex: 1 1 auto; min-width: 0; padding: 4px 8px; font-size: 0.8rem; }
+.lit-hl-cite { font-size: 0.8rem; color: var(--accent-2-strong); margin-top: 2px; }
+.lit-hl-text .lit-hl-cite { display: inline; margin: 0; white-space: nowrap; }
+.lit-hl-meta { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.lit-hl-meta .icon-btn { width: 24px; height: 24px; font-size: 0.85rem; }
+@media (hover: hover) { .lit-hl-meta .icon-btn { opacity: 0; transition: opacity 0.15s; } .lit-hl-item:hover .lit-hl-meta .icon-btn, .lit-hl-item:focus-within .lit-hl-meta .icon-btn { opacity: 1; } }
+.lit-hl-sec { flex: none; padding: 1px 4px; font-size: 0.72rem; border: 1px solid transparent; background: transparent; color: var(--ink-soft); border-radius: 3px; }
+.lit-hl-sec:hover, .lit-hl-sec:focus { border-color: var(--line); }
+.lit-hl-memo { flex: 1 1 auto; min-width: 0; padding: 1px 6px; font-size: 0.76rem; border: 1px solid transparent; background: transparent; border-radius: 3px; }
+.lit-hl-memo:hover, .lit-hl-memo:focus { border-color: var(--line); background: var(--bg); }
 .lit-refs { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .lit-refs:empty { display: none; }
 .lit-hl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
@@ -1459,7 +1472,7 @@ body.lit-full-open { overflow: hidden; }
 .lit-open-hand:hover, .lit-open-hand:focus-visible { transform: rotate(0) scale(1.05); }
 .lit-side-chips { margin: 0 0 8px; }
 .lit-side-pane { padding: 4px 12px 12px; background: var(--surface); }
-.lit-side-pane .lit-hl-item { margin-top: 8px; }
+.lit-side-pane .lit-hl-item { margin-top: 0; }
 button.lit-hl-cite { display: inline-block; padding: 0; background: none; border: 0; font: inherit; font-size: 0.8rem; color: var(--accent-2-strong); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .lit-sum-card { margin-top: 26px; }
 .lit-sum-tools { display: flex; justify-content: flex-end; margin: -4px 0 8px; }
@@ -1525,7 +1538,7 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-hl-phead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
 .lit-hl-pcite { font-weight: 700; color: var(--accent-2-strong); }
 .lit-hl-ptitle { flex: 1 1 300px; min-width: 0; font-size: 0.85rem; color: var(--ink-soft); }
-.lit-hl-paper .lit-hl-item { background: var(--bg); }
+.lit-hl-paper .lit-hl-item { background: transparent; }
 /* 박사 › Obsidian */
 .obs-head { display: flex; justify-content: flex-end; margin: -4px 0 10px; }
 .obs-vault { font: inherit; font-size: 0.8rem; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-soft); cursor: pointer; }

@@ -897,13 +897,14 @@
     var citeText = opts.pageOnly ? (h.page ? "p. " + journalPage(paper, h.page) : "쪽 없음") : apaInText(paper, h.page) + (paper ? "" : " · 지워진 논문");
     var cite = el(opts.onGo && h.page ? "button" : "div", "lit-hl-cite", citeText);
     if (opts.onGo && h.page) { cite.type = "button"; cite.title = "PDF " + h.page + "쪽으로 가기"; cite.addEventListener("click", function () { opts.onGo(h); }); }
-    d.appendChild(cite);
+    var textEl = d.querySelector(".lit-hl-text");
+    if (textEl && !h.fig) { textEl.appendChild(document.createTextNode(" ")); textEl.appendChild(cite); } else { d.appendChild(cite); }
     var meta = el("div", "lit-hl-meta");
     var ss = el("select", "lit-hl-sec"); ss.setAttribute("aria-label", "묶음 바꾸기");
     SECTIONS.forEach(function (s) { var o = el("option", "", s); o.value = s; ss.appendChild(o); });
     ss.value = h.section;
     ss.addEventListener("change", function () { updateHighlights(p, function (items) { return items.map(function (x) { return x.id === h.id ? Object.assign({}, x, { section: ss.value }) : x; }); }); });
-    var memo = el("input", "lit-hl-memo"); memo.placeholder = "메모 (예: 서론 2문단에 인용)"; memo.value = h.memo || ""; memo.setAttribute("aria-label", "메모");
+    var memo = el("input", "lit-hl-memo"); memo.placeholder = "+ 메모"; memo.value = h.memo || ""; memo.setAttribute("aria-label", "메모");
     memo.addEventListener("change", function () { updateHighlights(p, function (items) { return items.map(function (x) { return x.id === h.id ? Object.assign({}, x, { memo: memo.value.trim() }) : x; }); }); });
     var cp = el("button", "icon-btn", "⧉"); cp.type = "button"; cp.title = h.fig ? "그림 복사 (한글 · Word에 붙여 넣기)" : "인용과 함께 복사";
     cp.addEventListener("click", function () {
@@ -1820,7 +1821,31 @@
     var fol = el("button", "chip lit-follow" + (follow ? " active" : ""), "PDF 따라가기"); fol.type = "button";
     fol.title = "PDF를 넘기면 번역도 같은 쪽으로 따라가요";
     fol.addEventListener("click", function () { follow = !follow; H.safeSet("hds_lit_follow", follow ? "1" : "0"); fol.classList.toggle("active", follow); syncPage(true); });
-    trTools.appendChild(modes); trTools.appendChild(fol);
+    /* 크게 보기: 원문 PDF + 번역 fill the window, the translation gets the wider side; Esc or the button returns */
+    var trFull = el("button", "tool-btn lit-full-btn lit-tr-full-btn", "⛶ 크게 보기"); trFull.type = "button";
+    trFull.title = "번역을 화면 가득 크게 보기 (Esc로 돌아오기)"; trFull.setAttribute("aria-pressed", "false");
+    var trAddedFull = false;
+    function setTrFull(on) {
+      if (on) { trAddedFull = !split.classList.contains("lit-full"); split.classList.add("lit-full", "lit-full-tr"); document.body.classList.add("lit-full-open"); }
+      else {
+        split.classList.remove("lit-full-tr");
+        if (trAddedFull) { split.classList.remove("lit-full"); document.body.classList.remove("lit-full-open"); }
+        trAddedFull = false;
+      }
+      trFull.textContent = on ? "✕ 크게 보기 닫기" : "⛶ 크게 보기"; trFull.setAttribute("aria-pressed", on ? "true" : "false");
+      if (viewer && st(p).pdf) { viewer.layout(); }
+      syncPage(true);
+    }
+    function trIsFull() { return split.classList.contains("lit-full") && split.classList.contains("lit-full-tr"); }
+    trFull.addEventListener("click", function () { setTrFull(!trIsFull()); });
+    function onTrKey(e) {
+      if (!document.body.contains(split)) { document.removeEventListener("keydown", onTrKey); return; }
+      if (e.key === "Escape" && trIsFull() && !(viewer && viewer.saver && !viewer.saver.pop.hidden)) { setTrFull(false); }
+    }
+    document.addEventListener("keydown", onTrKey);
+    App.unsubs.push(function () { document.removeEventListener("keydown", onTrKey); if (trIsFull()) { document.body.classList.remove("lit-full-open"); } });
+    var trRight = el("div", "lit-tr-tools-r"); trRight.appendChild(fol); trRight.appendChild(trFull);
+    trTools.appendChild(modes); trTools.appendChild(trRight);
     c.body.appendChild(trTools);
     var pane = el("div", "lit-pane lit-tr-pane");
     var list = el("div", "lit-tr lit-fs");
@@ -2009,7 +2034,7 @@
       clear(list); clear(refs);
       var items = filtered();
       if (!items.length) {
-        list.appendChild(ui.empty(st(p).hl.length ? "조건에 맞는 문장이 없어요." : "아직 모은 문장이 없어요. [분석] 탭의 PDF에서 글을 드래그해 보세요."));
+        list.appendChild(ui.empty(st(p).hl.length ? "조건에 맞는 문장이 없어요." : "아직 모은 문장이 없어요. [한국 논문 분석] 탭의 PDF에서 글을 드래그해 보세요."));
         return;
       }
       /* one card per paper: who · year · title once, then its sentences by 묶음, each with only its page */
@@ -2061,8 +2086,8 @@
   /* ---------- pages ---------- */
   Object.keys(PROJ).forEach(function (p) {
     var P = PROJ[p], b = P.base;
-    App.page({ id: b, title: "선행 논문 분석 · " + P.name, navLabel: P.name, tabLabel: "분석", render: function (view) { renderAnalysis(view, p); } });
-    App.page({ id: b + "-tr", title: "선행 논문 분석 · " + P.name + " · 번역 전문", tabLabel: "번역 전문", navHidden: true, navParent: b, render: function (view) { renderTranslation(view, p); } });
+    App.page({ id: b, title: "선행 논문 분석 · " + P.name, navLabel: P.name, tabLabel: "한국 논문 분석", render: function (view) { renderAnalysis(view, p); } });
+    App.page({ id: b + "-tr", title: "선행 논문 분석 · " + P.name + " · 해외 논문 분석", tabLabel: "해외 논문 분석", navHidden: true, navParent: b, render: function (view) { renderTranslation(view, p); } });
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
