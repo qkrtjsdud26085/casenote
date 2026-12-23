@@ -330,7 +330,7 @@
     t = t.replace(/(^|\s)((?:[A-Za-z\uAC00-\uD7A3] ){3,}[A-Za-z\uAC00-\uD7A3])(?=\s|$|[.,;:!?)])/g, function (m, a, w) { return a + w.replace(/ /g, ""); });
     /* Korean particle pushed to the next line: "척도 를" → "척도를" */
     t = t.replace(new RegExp("([\\uAC00-\\uD7A3]) (" + KO_TAIL + ")(?=[\\s.,;:!?)]|$)", "g"), "$1$2");
-    t = t.replace(/ ([,.;:!?%)\]}\u201D\u2019])/g, "$1").replace(/([(\[{\u201C\u2018]) /g, "$1");
+    t = t.replace(/ (?!\.\d)([,.;:!?%)\]}\u201D\u2019])/g, "$1").replace(/([(\[{\u201C\u2018]) /g, "$1");
     return t.trim();
   }
   /* the selected text, rebuilt from the PDF text layer so words split across lines or spans get the right spacing */
@@ -736,18 +736,19 @@
       ps("Heading1", "heading 1", '<w:keepNext/><w:keepLines/><w:spacing w:before="480" w:after="40"/><w:outlineLvl w:val="0"/>', navy + '<w:sz w:val="28"/>') +
       ps("Heading2", "heading 2", '<w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="20"/><w:outlineLvl w:val="1"/>', navy + '<w:sz w:val="24"/>') +
       ps("ListBullet", "List Bullet", '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>', "") +
+      ps("LitBullet2", "글머리표 2", '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr>', "") +
       ps("LitSmall", "작은 글", '<w:spacing w:after="60"/>', '<w:color w:val="595959"/><w:sz w:val="19"/>') +
       ps("LitRef", "참고문헌", '<w:ind w:left="454" w:hanging="454"/>', '<w:sz w:val="19"/>') +
       '<w:style w:type="table" w:styleId="LitGrid"><w:name w:val="정리 표"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblBorders>' + line("top") + line("left") + line("bottom") + line("right") + line("insideH") + line("insideV") + '</w:tblBorders></w:tblPr>' +
       '<w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders>' + line("bottom", 18) + '</w:tcBorders></w:tcPr></w:tblStylePr><w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="D3DFEE"/></w:tcPr></w:tblStylePr></w:style></w:styles>';
   }
-  var NUMBERING = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
+  var NUMBERING = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="–"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="300"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
   function docxXml(blocks) {
     /* the look of the user's own "IAS_분석방법론_정리.docx": navy title with a line under it, numbered headings (1. → 1.1),
        body text, real bullets, light-blue grid tables, small hanging references. The styles are real Word styles (STYLES below) */
     var P = {
       title: '<w:pStyle w:val="Title"/>', h2: '<w:pStyle w:val="Heading1"/>', h3: '<w:pStyle w:val="Heading2"/>', p: "",
-      bullet: '<w:pStyle w:val="ListBullet"/>', small: '<w:pStyle w:val="LitSmall"/>', ref: '<w:pStyle w:val="LitRef"/>'
+      bullet: '<w:pStyle w:val="ListBullet"/>', bullet2: '<w:pStyle w:val="LitBullet2"/>', group: '<w:pStyle w:val="ListBullet"/><w:keepNext/>', small: '<w:pStyle w:val="LitSmall"/>', ref: '<w:pStyle w:val="LitRef"/>'
     };
     var n1 = 0, n2 = 0;
     function headNo(kind) {
@@ -768,13 +769,20 @@
     /* 목차: "05  큰 제목" with small gray "서론 · 방법" under the title, no dotted line. The number is Word's own page number
        (PAGEREF, filled in when Word opens the file), so it is never made up here; the gaps shrink so the list stays on one page */
     var marks = 0, tocN = blocks.filter(function (b) { return b.kind === "toc"; }).length;
-    var gap = Math.max(80, Math.min(520, Math.floor(11800 / Math.max(1, tocN)) - 800));
+    /* rough height of the list: long titles take two lines; many papers → smaller type */
+    var tight = tocN > 8, lh = tight ? 380 : 500, tocH = 0;
+    blocks.forEach(function (b) {
+      if (b.kind !== "toc") { return; }
+      var w = 0; String(b.runs).split("").forEach(function (ch) { w += ch.charCodeAt(0) > 255 ? 1 : 0.58; });
+      tocH += (tight ? 560 : 690) + (Math.ceil(w / (tight ? 31 : 27)) - 1) * (tight ? 460 : 540) + (b.sub ? 330 : 0);
+    });
+    var gap = Math.max(60, Math.min(520, Math.floor((10700 - tocH) / Math.max(1, tocN))));
     function run(rpr, inner) { return "<w:r><w:rPr>" + rpr + "</w:rPr>" + inner + "</w:r>"; }
     function tocXml(b) {
-      var num = '<w:b/><w:sz w:val="40"/>', fc = function (t) { return run(num, '<w:fldChar w:fldCharType="' + t + '"/>'); };
-      return '<w:p><w:pPr><w:keepNext/><w:tabs><w:tab w:val="left" w:pos="1080"/></w:tabs><w:spacing w:before="' + gap + '" w:after="0" w:line="500" w:lineRule="atLeast"/><w:ind w:left="1080" w:hanging="1080"/></w:pPr>' +
+      var num = '<w:b/><w:sz w:val="' + (tight ? 32 : 40) + '"/>', fc = function (t) { return run(num, '<w:fldChar w:fldCharType="' + t + '"/>'); };
+      return '<w:p><w:pPr>' + (b.sub ? "<w:keepNext/>" : "") + '<w:tabs><w:tab w:val="left" w:pos="1080"/></w:tabs><w:spacing w:before="' + gap + '" w:after="0" w:line="' + lh + '" w:lineRule="atLeast"/><w:ind w:left="1080" w:hanging="1080"/></w:pPr>' +
         fc("begin") + run(num, '<w:instrText xml:space="preserve"> PAGEREF ' + b.mark + ' \\# "00" \\h </w:instrText>') + fc("separate") + run(num, "<w:t>–</w:t>") + fc("end") +
-        run("", "<w:tab/>") + run('<w:b/><w:sz w:val="28"/>', '<w:t xml:space="preserve">' + xmlEsc(b.runs) + "</w:t>") + "</w:p>" +
+        run("", "<w:tab/>") + run('<w:b/><w:sz w:val="' + (tight ? 24 : 28) + '"/>', '<w:t xml:space="preserve">' + xmlEsc(b.runs) + "</w:t>") + "</w:p>" +
         (b.sub ? '<w:p><w:pPr><w:spacing w:after="0"/><w:ind w:left="1080"/></w:pPr>' + run('<w:sz w:val="18"/><w:color w:val="7F7F7F"/>', '<w:t xml:space="preserve">' + xmlEsc(b.sub) + "</w:t>") + "</w:p>" : "");
     }
     var body = blocks.map(function (b) {
@@ -792,16 +800,16 @@
       if (b.kind === "image") {
         if (!b.rid) { return ""; }
         /* px at 96 dpi → EMU, no wider than the text column (about 16.4 cm) */
-        var cx = Math.round((b.w || 600) * 9525), cy = Math.round((b.h || 400) * 9525), maxCx = 5900000;
+        var cx = Math.round((b.w || 600) * 9525), cy = Math.round((b.h || 400) * 9525), maxCx = 5900000 - (b.ind || 0) * 635;
         if (cx > maxCx) { cy = Math.round(cy * maxCx / cx); cx = maxCx; }
         rs = '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + cx + '" cy="' + cy + '"/><wp:docPr id="' + b.n + '" name="그림 ' + b.n + '"/>' +
           '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
           '<pic:nvPicPr><pic:cNvPr id="' + b.n + '" name="' + b.file + '"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="' + b.rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
           '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
-        return '<w:p><w:pPr><w:spacing w:before="120" w:after="60"/></w:pPr>' + rs + "</w:p>";
+        return '<w:p><w:pPr><w:spacing w:before="80" w:after="160"/>' + (b.ind ? '<w:ind w:left="' + b.ind + '"/>' : "") + "</w:pPr>" + rs + "</w:p>";
       }
       if (b.mark) { marks += 1; rs = '<w:bookmarkStart w:id="' + marks + '" w:name="' + b.mark + '"/>' + rs + '<w:bookmarkEnd w:id="' + marks + '"/>'; }
-      return "<w:p><w:pPr>" + (P[b.kind] || "") + "</w:pPr>" + rs + "</w:p>";
+      return "<w:p><w:pPr>" + (P[b.kind] || "") + (b.keep ? "<w:keepNext/>" : "") + "</w:pPr>" + rs + "</w:p>";
     }).join("");
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' + body +
       '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1247" w:right="1247" w:bottom="1247" w:left="1247" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>';
@@ -876,6 +884,42 @@
       return Object.assign({}, k.h, { pages: k.pages.filter(Boolean).sort(function (a, b) { return a - b; }), alsoIn: k.secs, memo: k.memos.join(" / ") });
     });
   }
+  /* Word only: spacing slips of older saved sentences. Only spaces (and a stray ")." left in front by the drag) change, never a word.
+     words = how often each word stands in all saved sentences and translations. "변별 도는" is joined only when "변별도는" is a
+     word there and one of the two halves never stands next to anything else, so "문항 변별도" stays as it is */
+  function wordStats(p) {
+    var o = { n: Object.create(null), next: Object.create(null), prev: Object.create(null) };
+    function mark(m, k, v) { (m[k] = m[k] || Object.create(null))[v] = 1; }
+    function add(t) {
+      var ws = String(t || "").split(/[^가-힣]+/).filter(Boolean);
+      ws.forEach(function (w) { o.n[w] = (o.n[w] || 0) + 1; });
+      String(t || "").replace(/([가-힣]+)(?= ([가-힣]+))/g, function (m, a, b) { mark(o.next, a, b); mark(o.prev, b, a); return m; });
+    }
+    st(p).hl.forEach(function (h) { add(h.text); add(h.ko); });
+    st(p).papers.forEach(function (x) { (x.translation || []).forEach(function (t) { add(t.ko); }); });
+    return o;
+  }
+  function wordClean(t, o) {
+    function stem(w) { return w.replace(/(.)(?:에서는|에서|으로|에는|은|는|이|가|을|를|의|에|로|와|과)$/, "$1"); }
+    t = String(t || "").replace(/^[\s).,;:\]]+(?=[^\s\d])/, "").replace(/([가-힣,])\.(?=\d)/g, "$1 .");
+    return t.replace(/([가-힣]+) (?=([가-힣]+))/g, function (m, a, b) {
+      /* two whole words ("응답 범주") are never joined: one half must be a single syllable, or 하다/되다 */
+      if (a.length > 1 && stem(b).length > 1 && !/^[하되]/.test(b)) { return m; }
+      return (o.n[a + b] || (stem(a + b).length > a.length && o.n[stem(a + b)])) && (Object.keys(o.next[a] || {}).length < 2 || Object.keys(o.prev[b] || {}).length < 2) ? a : m;
+    });
+  }
+  /* a paper with no 서지 정보 is named by its file: "김승주_2024_한글 …" → title "한글 …", from "김승주 · 2024" */
+  function fileName(paper) {
+    var who = "", year = paper.year || "", parts = String(paper.title || paper.file || "제목 없음").replace(/\.pdf$/i, "").split("_").map(function (s) { return s.trim(); }).filter(Boolean);
+    if (parts.length > 1) {
+      parts = parts.filter(function (s, i) {
+        if (/^(19|20)\d\d$/.test(s)) { year = year || s; return false; }
+        if (!who && (i === 0 || i === parts.length - 1) && /^[가-힣]{2,4}$/.test(s)) { who = s; return false; }
+        return true;
+      });
+    }
+    return { title: parts.join(" ") || paper.title, from: [who, year].filter(Boolean).join(" · ") };
+  }
   /* opts.pageOnly: the paper is named once above, so each sentence carries only (p. 84) */
   function hlBlocks(p, items, opts) {
     opts = opts || {};
@@ -886,20 +930,28 @@
       var ns = (h.pages && h.pages.length ? h.pages : [h.page]).filter(Boolean).map(function (n) { return paper ? journalPage(paper, n) : n; });
       return (ns.length ? "(" + (ns.length > 1 ? "pp. " : "p. ") + ns.join(", ") + ")" : "") + also;
     }
-    var out = [];
+    var out = [], words = wordStats(p);
+    function memoOf(h) { return String(h.memo || "").trim(); }
     SECTIONS.forEach(function (sec) {
       var xs = items.filter(function (h) { return h.section === sec; });
       if (!xs.length) { return; }
       out.push({ kind: "h3", runs: sec });
       xs = inOrder(p, xs);
-      xs.forEach(function (h) {
-        var paper = paperById(p, h.paperId);
-        var runs = [{ text: (h.fig ? "[그림 · 표] " : "") + h.text + " " }, { text: citeFor(paper, h), color: "7F7F7F" }];
-        if (h.orig) { runs.push({ text: "\n원문: " + h.orig, small: true, color: "595959" }); }
-        if (h.ko) { runs.push({ text: "\n번역: " + h.ko, small: true, color: "595959" }); }
-        if (h.memo) { runs.push({ text: "\n메모. ", bold: true }, { text: h.memo }); }
-        out.push({ kind: "bullet", runs: runs });
-        if (h.fig) { out.push({ kind: "image", w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } }); }
+      xs.forEach(function (h, i) {
+        var paper = paperById(p, h.paperId), memo = memoOf(h);
+        /* the same memo on sentences in a row is written once, as a bold line with those sentences under it;
+           a short memo on one sentence leads it in bold; a long one goes under it */
+        var same = memo && ((i && memoOf(xs[i - 1]) === memo) || (i + 1 < xs.length && memoOf(xs[i + 1]) === memo));
+        if (same && !(i && memoOf(xs[i - 1]) === memo)) { out.push({ kind: "group", runs: [{ text: memo, bold: true }] }); }
+        var lead = memo && !same && memo.length <= 30 && memo.indexOf("\n") === -1;
+        var text = h.fig ? String(h.text || "").replace(/ ?\(PDF \d+쪽\)$/, "") || "그림 · 표" : wordClean(h.text, words);
+        if (h.fig && text.indexOf("그림 · 표") !== 0) { text = "그림 · 표: " + text; }
+        var runs = (lead ? [{ text: memo.replace(/\.$/, "") + ". ", bold: true }] : []).concat([{ text: text + " " }, { text: citeFor(paper, h), color: "7F7F7F" }]);
+        if (h.orig) { runs.push({ text: "\n원문: " + h.orig, small: true, color: "7F7F7F" }); }
+        if (h.ko) { runs.push({ text: "\n번역: " + wordClean(h.ko, words), small: true, color: "595959" }); }
+        if (memo && !same && !lead) { runs.push({ text: "\n메모. ", bold: true }, { text: memo }); }
+        out.push({ kind: same ? "bullet2" : "bullet", runs: runs, keep: !!h.fig });
+        if (h.fig) { out.push({ kind: "image", ind: same ? 720 : 360, w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } }); }
       });
     });
     return out;
@@ -2485,29 +2537,36 @@
       items.forEach(function (h) { going.was[h.id] = h.savedAt || ""; });
       var kept = mergeDup(items).length, gs = byPaper(items), ps = papersOf(items);
       var blocks = [{ kind: "title", runs: PROJ[p].name + ": 모은 문장 정리" },
-        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호입니다. 저장한 날: " + H.todayStr() + filterText() }];
-      function name(g) { return g.paper && (g.paper.authors || []).filter(Boolean).length ? apaInText(Object.assign({}, g.paper, { offset: 0 }), null).replace(/^\(|\)$/g, "") : g.label; }
+        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호, 굵은 글씨는 메모입니다. 저장한 날: " + H.todayStr() + filterText() }];
+      function known(x) { return !!(x && (x.authors || []).filter(Boolean).length); }
+      function name(g) { return known(g.paper) ? apaInText(Object.assign({}, g.paper, { offset: 0 }), null).replace(/^\(|\)$/g, "") : g.paper ? fileName(g.paper).title : g.label; }
+      function under(g) { return known(g.paper) ? g.paper.title || g.paper.file || "" : g.paper ? fileName(g.paper).from : ""; }
+      var used = SECTIONS.filter(function (sec) { return items.some(function (h) { return h.section === sec; }); }), cw = 1100;
       if (gs.length > 1) {
         gs.forEach(function (g, i) {
           var left = mergeDup(g.items);
-          blocks.push({ kind: "toc", mark: "lit" + i, runs: name(g), sub: SECTIONS.filter(function (sec) { return left.some(function (h) { return h.section === sec; }); }).join(" · ") });
+          blocks.push({ kind: "toc", mark: "lit" + i, runs: name(g), sub: used.length < 2 ? "" : SECTIONS.filter(function (sec) { return left.some(function (h) { return h.section === sec; }); }).join(" · ") });
         });
         if (ps.length) { blocks.push({ kind: "toc", mark: "litref", runs: "참고문헌" }); }
         blocks.push({ kind: "newpage" });
         /* which paper has how many sentences for which part of my paper */
-        blocks.push({ kind: "h2", runs: "한눈에 보기" }, { kind: "table", widths: [3812].concat(SECTIONS.map(function () { return 1400; })), head: ["논문"].concat(SECTIONS),
+        blocks.push({ kind: "h2", runs: "한눈에 보기" }, { kind: "table", widths: [9412 - cw * used.length].concat(used.map(function () { return cw; })), head: ["논문"].concat(used),
           rows: gs.map(function (g) {
             var left = mergeDup(g.items);
-            return [name(g)].concat(SECTIONS.map(function (sec) { var n = left.filter(function (h) { return h.section === sec; }).length; return n ? n + "개" : "—"; }));
+            return [name(g)].concat(used.map(function (sec) { var n = left.filter(function (h) { return h.section === sec; }).length; return n ? n + "개" : "—"; }));
           }) });
       }
       /* one heading per paper, its sentences under it with (p. …) only; the full references once at the end */
       gs.forEach(function (g, i) {
         blocks.push({ kind: "h2", mark: "lit" + i, runs: name(g) });
-        if (g.paper && name(g) !== g.label) { blocks.push({ kind: "p", runs: g.paper.title || g.paper.file || "" }); }
+        if (under(g)) { blocks.push({ kind: "small", runs: under(g), keep: true }); }
         blocks = blocks.concat(hlBlocks(p, g.items, { pageOnly: true }));
       });
-      if (ps.length) { blocks.push({ kind: "h2", mark: "litref", runs: "참고문헌" }); ps.forEach(function (x) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); }); }
+      if (ps.length) { blocks.push({ kind: "h2", mark: "litref", runs: "참고문헌" }); ps.forEach(function (x) {
+        if (known(x)) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); return; }
+        var fn = fileName(x);
+        blocks.push({ kind: "ref", runs: [{ text: fn.title + (fn.from ? " (" + fn.from + ")" : "") + " " }, { text: "[서지 정보를 넣어 주세요]", color: "7F7F7F" }] });
+      }); }
       return blocks;
     }
     function stamp(ids, valueOf) {
@@ -2742,6 +2801,6 @@
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
-  App.lit = { findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson, inOrder: inOrder, trPage: trPage,
+  App.lit = { wordClean: wordClean, wordStats: wordStats, fileName: fileName, findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson, inOrder: inOrder, trPage: trPage,
     addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { slot(p, "ko").pdf = null; slot(p, "en").pdf = null; }, slot: slot, sideOf: sideOf, viaPdfDir: viaPdfDir, buildDocx: buildDocx, mergeDup: mergeDup, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);

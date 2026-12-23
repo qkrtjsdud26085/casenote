@@ -1117,6 +1117,10 @@
       { id: "c", paperId: "x", section: "서론", page: 2, text: "scores were low, r = .45, in both groups." },
       { id: "d", paperId: "y", section: "서론", page: 2, text: "scores were low, r = -.45, in both groups." },
       { id: "e", paperId: "x", section: "서론", page: 2, text: "scores were low", ko: "점수가 낮았다" }]);
+    var ws = { n: { "변별도는": 1, "문항변별도": 1 }, next: { "변별": { "도는": 1 }, "문항": { "변별도": 1, "난이도": 1 } }, prev: { "도는": { "변별": 1 }, "변별도": { "문항": 1, "높은": 1 } } };
+    ok("lit word spacing", L.wordClean("). 문항 변별 도는 .5이고 확률이.35이다", ws) === "문항 변별도는 .5이고 확률이 .35이다" && L.wordClean("문항 변별도 기준", ws) === "문항 변별도 기준" && L.wordClean("응답 범주를", { n: { "응답범주를": 1 }, next: {}, prev: {} }) === "응답 범주를" && L.wordClean("된다면 이 문항", { n: { "된다면": 1 }, next: {}, prev: {} }) === "된다면 이 문항" && L.wordClean("(성태제, 2019)", ws) === "(성태제, 2019)" && L.tidy("확률이 .5 이다") === "확률이 .5 이다", L.wordClean("). 문항 변별 도는 .5이고 확률이.35이다", ws));
+    var fn1 = L.fileName({ title: "김승주_2024_한글 단어 읽기" }), fn2 = L.fileName({ title: "Grit-S 비교문화연구" });
+    ok("lit file name title", fn1.title === "한글 단어 읽기" && fn1.from === "김승주 · 2024" && fn2.title === "Grit-S 비교문화연구" && fn2.from === "", JSON.stringify([fn1, fn2]));
     ok("lit merge duplicates safely", md.map(function (h) { return h.id; }).join("") === "acde" && md[0].pages.join() === "2,5" && md[0].alsoIn.join() === "논의" && md[0].memo === "메모1 / 메모2", JSON.stringify(md));
     if (libsOk) {
       var hlKeep = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias_hl"].items)), realUrl = URL.createObjectURL, gotBlob = null;
@@ -1135,6 +1139,11 @@
       ok("lit word undo mark", /저장 \(2\)/.test($("#view .lit-word-new").textContent) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt, $("#view .lit-word-new").textContent);
       var x3 = await wordClick("#view .lit-word-all");
       ok("lit word all", /Brand new line/.test(x3) && /sub-scales/.test(x3) && /저장 \(0\)/.test($("#view .lit-word-new").textContent));
+      /* memos: the same one in a row once, a short one in front, a long one under; spacing slips; file names as titles */
+      var mk = function (id, page, text, memo) { return { id: id, paperId: hlKeep[0].paperId, text: text, orig: "", page: page, section: "방법", memo: memo || "", createdAt: "2026-12-23" }; };
+      await App.setDoc(L.refs("ias").hl, { items: [mk("m1", 1, "First under memo", "IRT 소개"), mk("m2", 2, "Second under memo", "IRT 소개"), mk("m3", 3, "Led by memo", "변별도 기준"), mk("m4", 4, "Long memo line", "이 문장은 방법 부분에서 표본 크기를 설명할 때 근거로 쓰면 좋겠다"), mk("m5", 5, "Plain line")] }); await sleep(120);
+      var x4 = await wordClick("#view .lit-word-all");
+      ok("lit word memos tidy", (x4.match(/IRT 소개/g) || []).length === 1 && (x4.match(/w:val="LitBullet2"/g) || []).length === 2 && />변별도 기준\. <.*?Led by memo/.test(x4) && />메모\. </.test(x4), x4.slice(1500, 3500));
       URL.createObjectURL = realUrl;
       await App.setDoc(L.refs("ias").hl, { items: hlKeep }); await sleep(100);
     }
