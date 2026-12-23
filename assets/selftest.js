@@ -1048,6 +1048,7 @@
     $$("#view .lit-modes .chip")[0].click(); await sleep(30);
     ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only") && $$("#view .lit-modes .chip")[0].textContent === "번역만");
     $$("#view .lit-modes .chip")[1].click(); await sleep(30);
+    ok("lit translation word menu above the translation", !!$("#view .lit-tr-card .lit-tr-tools .lit-word-menu") && !$("#view .lit-bar .lit-word-menu"));
     if (libsOk) {
       var trSave = async function (which) {
         var got = null, name = "", mkUrl = URL.createObjectURL, aClick = HTMLAnchorElement.prototype.click;
@@ -1070,27 +1071,32 @@
     ok("lit folder finds pdf in sub-folders", !!fhit && fhit.name === "Forrest2005.pdf" && fmiss === null);
     await go("lit-ias-hl"); await sleep(150);
     ok("lit highlights", $$("#view .lit-hl-item").length === 1 && $("#view .lit-hl-text").textContent === "“Items were grouped into three subscales” p. 87" && $("#view .lit-hl-cite").textContent === "p. 87" && /Aggressive Behavior/.test($("#view .lit-refs").textContent), $("#view .lit-hl-list").textContent);
-    var hlActs = $("#view .lit-hl-acts-top");
-    ok("lit highlights one card per paper, buttons on top", $$("#view .lit-hl-paper").length === 1 && $("#view .lit-hl-pcite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-hl-ptitle").textContent) && !!hlActs && /Word로 저장/.test(hlActs.textContent) && /JSON 내보내기/.test(hlActs.textContent) && !!(hlActs.compareDocumentPosition($("#view .lit-hl-list")) & Node.DOCUMENT_POSITION_FOLLOWING), $("#view .lit-hl-list").textContent);
+    var hlActs = $("#view .lit-ex"), exN = function (k) { return $("#view .lit-word-" + k + " .lit-ex-n").textContent; };
+    ok("lit highlights one card per paper, buttons on top", $$("#view .lit-hl-paper").length === 1 && $("#view .lit-hl-pcite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-hl-ptitle").textContent) && !!hlActs && /새 문장만 저장/.test(hlActs.textContent) && /JSON 내보내기/.test(hlActs.textContent) && !!(hlActs.compareDocumentPosition($("#view .lit-hl-list")) & Node.DOCUMENT_POSITION_FOLLOWING), $("#view .lit-hl-list").textContent);
     ok("lit chips", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") === "전체1|서론0|방법1|논의0|기타0", $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|"));
     $$("#view .lit-chips .chip")[1].click(); await sleep(30);
     ok("lit filter", $$("#view .lit-hl-item").length === 0 && !!$("#view .lit-hl-list .empty-state"));
     $$("#view .lit-chips .chip")[0].click(); await sleep(30);
-    var pBtn = $("#view .lit-pick-papers .lit-drop-btn"), pTick = async function (sel) { var i = $("#view .lit-pick-papers " + sel + " input"); i.checked = !i.checked; change(i); await sleep(40); };
-    pBtn.click(); await sleep(30);
-    ok("lit hl side groups", !$("#view .lit-pick-papers .lit-drop-box").hidden && /해외 논문 전체/.test($("#view .lit-pick-papers .lit-drop-box").textContent) && $("#view .lit-hl-pside").textContent === "해외", $("#view .lit-pick-papers .lit-drop-box").textContent);
+    var pTick = async function (sel) { $("#view .lit-pick-papers " + sel).click(); await sleep(40); };
+    ok("lit hl starts on paper list", !$("#view .lit-ps").hidden && $("#view .lit-hlp-lines").hidden && $$("#view .lit-pick-row").length === 1 && $("#view .lit-hl-pside").textContent === "해외" && /모은 문장 1개/.test($("#view .lit-saved-msg").textContent), $("#view .lit-saved-msg").textContent);
     var hId = window.__MOCK_STORE["research/lit_ias_hl"].items[0].paperId, hlOne = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias_hl"].items)), ppOne = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias"].papers));
     await App.setDoc(L.refs("ias").list, { papers: ppOne.concat([{ id: "pk1", title: "Pick one", authors: ["Aa, B."], year: "2001", lang: "en" }, { id: "pk2", title: "고르기 둘", authors: ["김고름"], year: "2002", lang: "ko" }]) });
     await App.setDoc(L.refs("ias").hl, { items: hlOne.concat([{ id: "pa", paperId: "pk1", text: "Line A", page: 1, section: "서론", createdAt: "2026-11-05T03:00:00Z" }, { id: "pb", paperId: "pk2", text: "문장 B", page: 1, section: "서론", createdAt: "2026-11-06T03:00:00Z" }]) }); await sleep(80);
-    await pTick("[data-paper='pk1']"); var nP1 = $$("#view .lit-hl-item").length;
-    await pTick("[data-paper='pk2']"); var nP2 = $$("#view .lit-hl-item").length;
-    ok("lit hl pick several papers", nP1 === 1 && nP2 === 2 && !$("#view .lit-pick-papers .lit-drop-box").hidden && /논문 2편 고름/.test(pBtn.textContent) && /고른 문장 Word로 저장 \(2\)/.test($("#view .lit-word-all").textContent), nP1 + " / " + nP2 + " " + pBtn.textContent);
-    await pTick("[data-side='en']");
-    ok("lit hl pick a whole side", $$("#view .lit-hl-item").length === 3 && $("#view .lit-pick-papers [data-paper='" + hId + "'] input").checked);
-    $("#view .lit-pick-papers .lit-drop-box > .tool-btn").click(); await sleep(40);
+    await pTick("[data-paper='pk1'] input"); var nP1 = $$("#view .lit-hl-item").length;
+    await pTick("[data-paper='pk2'] input"); var nP2 = $$("#view .lit-hl-item").length;
+    ok("lit hl pick several papers", nP1 === 1 && nP2 === 2 && $("#view .lit-ps-n").textContent === "2편 선택" && $("#view .lit-ps-see").textContent === "문장 2개 보기" && /고른 문장 저장/.test($("#view .lit-word-all").textContent) && exN("all") === "2", nP1 + " / " + nP2 + " " + $("#view .lit-ps-foot").textContent);
+    await pTick("[data-side='ko']"); var nKo = $$("#view .lit-pick-row").length, tKo = $("#view .lit-pick-row").textContent;
+    await pTick("[data-side='en']"); await pTick(".lit-ps-all");
+    ok("lit hl side and pick all", nKo === 1 && /고르기 둘김고름 · 20021/.test(tKo) && $$("#view .lit-hl-item").length === 3 && $("#view .lit-pick-papers [data-paper='" + hId + "'] input").checked, tKo);
+    await pTick("[data-side='']"); setVal($("#view .lit-ps-q"), "2002"); await sleep(30);
+    ok("lit hl find paper", $$("#view .lit-pick-row").length === 1 && $("#view .lit-pick-row").getAttribute("data-paper") === "pk2");
+    setVal($("#view .lit-ps-q"), ""); await pTick(".lit-ps-clr");
+    $("#view .lit-ps-see").click(); await sleep(40);
+    ok("lit hl opens sentences", $("#view .lit-ps").hidden && !$("#view .lit-hlp-lines").hidden && /문장 3개/.test($("#view .lit-hlp-backt").textContent));
+    $("#view .lit-ex-btn").click(); await sleep(20);
     /* calendar */
     $("#view .lit-pick-days .lit-drop-btn").click(); await sleep(30);
-    ok("lit cal opens, other panel closes", !$("#view .lit-pick-days .lit-drop-box").hidden && $("#view .lit-pick-papers .lit-drop-box").hidden && $("#view .lit-word-day").disabled);
+    ok("lit cal opens, other panel closes", !$("#view .lit-pick-days .lit-drop-box").hidden && $("#view .lit-ex .lit-drop-box").hidden && $("#view .lit-word-day").disabled);
     for (var cm = 0; cm < 400 && !$("#view .lit-cal-day[data-day='2026-11-05']"); cm++) { $("#view .lit-cal-head [data-k='" + ($("#view .lit-cal-day").getAttribute("data-day") > "2026-11" ? "m-1" : "m1") + "']").click(); }
     ok("lit cal counts", $("#view .lit-cal-day[data-day='2026-11-05'] small").textContent === "1" && $("#view .lit-cal-day[data-day='2026-11-07']").disabled);
     $("#view .lit-cal-day[data-day='2026-11-05']").click(); await sleep(30);
@@ -1139,19 +1145,41 @@
       var hlKeep = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias_hl"].items)), realUrl = URL.createObjectURL, gotBlob = null;
       URL.createObjectURL = function (b) { gotBlob = b; return realUrl.call(URL, b); };
       var wordClick = async function (sel) { gotBlob = null; $(sel).click(); for (var ww = 0; ww < 60 && !gotBlob; ww++) { await sleep(50); } await sleep(150); if (!gotBlob) { return ""; } var zz = await JSZip.loadAsync(gotBlob); wordClick.zip = zz; return zz.file("word/document.xml").async("string"); };
-      ok("lit word new count", /새 문장만 Word로 저장 \(1\)/.test($("#view .lit-word-new").textContent) && !$("#view .lit-hl-new"), $("#view .lit-word-new").textContent);
+      ok("lit word new count", exN("new") === "1" && !$("#view .lit-hl-new"), $("#view .lit-word-new").textContent);
       var x1 = await wordClick("#view .lit-word-new");
-      ok("lit word saves and marks", /sub-scales/.test(x1) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt && /저장 \(0\)/.test($("#view .lit-word-new").textContent) && !$("#view .lit-saved-msg").hidden && !/PAGEREF/.test(x1), $("#view .lit-word-new").textContent);
+      ok("lit word saves and marks", /sub-scales/.test(x1) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt && exN("new") === "0" && /^1개를 저장한 문장으로 표시했어요 · 되돌리기$/.test($("#view .lit-saved-msg").textContent) && !/PAGEREF/.test(x1), $("#view .lit-word-new").textContent);
       await App.setDoc(L.refs("ias").hl, { items: window.__MOCK_STORE["research/lit_ias_hl"].items.concat([{ id: "zz1", paperId: hlKeep[0].paperId, text: "Brand new line", orig: "", page: 2, section: "논의", memo: "", createdAt: "2026-12-23" }, { id: "zz2", paperId: "gone", text: "Lost paper line", orig: "", page: 1, section: "기타", memo: "", createdAt: "2026-12-23" }]) }); await sleep(120);
-      ok("lit new tag", $$("#view .lit-hl-new").length === 2 && /저장 \(2\)/.test($("#view .lit-word-new").textContent));
+      ok("lit new tag", $$("#view .lit-hl-new").length === 2 && exN("new") === "2");
       var x2 = await wordClick("#view .lit-word-new");
       ok("lit word new only", /Brand new line/.test(x2) && !/sub-scales/.test(x2), x2.slice(0, 300));
       ok("lit word contents page", (x2.match(/PAGEREF lit\w+ \\# "00"/g) || []).length === 3 && /w:name="lit0"/.test(x2) && !!wordClick.zip.file("word/settings.xml") && !/leader/.test(x2));
       ok("lit word numbered like my notes", /<w:pStyle w:val="Title"\/>/.test(x2) && />1\. <\/w:t>.*?한눈에 보기/.test(x2) && /<w:tblStyle w:val="LitGrid"\/>/.test(x2) && />2\. <\/w:t>/.test(x2) && />2\.1 <\/w:t>/.test(x2) && /<w:pStyle w:val="ListBullet"\/>/.test(x2) && !!wordClick.zip.file("word/numbering.xml"));
       $("#view .lit-unsave").click(); await sleep(150);
-      ok("lit word undo mark", /저장 \(2\)/.test($("#view .lit-word-new").textContent) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt, $("#view .lit-word-new").textContent);
+      ok("lit word undo mark", exN("new") === "2" && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt, $("#view .lit-word-new").textContent);
+      /* tick sentences by hand */
+      var tick = async function (sel) { $(sel).click(); await sleep(30); }, lastName0 = "", pickClick = HTMLAnchorElement.prototype.click;
+      ok("lit pick starts empty", $$("#view .lit-hl-pick").length === 3 && !$$("#view .lit-hl-pick:checked").length && exN("pick") === "0" && $("#view .lit-hl-pickclr").hidden);
+      await tick("#view .lit-hl-item[data-id='zz1'] .lit-hl-pick");
+      ok("lit pick one", exN("pick") === "1" && $("#view .lit-hl-pickpaper").indeterminate && $("#view .lit-hl-pickall input").indeterminate, $("#view .lit-word-pick").textContent);
+      $("#view .lit-chips [data-sec='기타']").click(); await sleep(40);
+      ok("lit pick kept behind filter", $$("#view .lit-hl-pick").length === 1 && /1개 체크함 \(지금 안 보이는 1개 포함\)/.test($("#view .lit-hl-pickn").textContent), $("#view .lit-hl-pickn").textContent);
+      HTMLAnchorElement.prototype.click = function () { lastName0 = this.download; };
+      var xp = await wordClick("#view .lit-word-pick"); HTMLAnchorElement.prototype.click = pickClick;
+      ok("lit pick word", /Brand new line/.test(xp) && !/sub-scales|Lost paper/.test(xp) && /_체크한문장_/.test(lastName0) && window.__MOCK_STORE["research/lit_ias_hl"].items.filter(function (h) { return h.savedAt; }).length === 2, lastName0);
+      $("#view .lit-unsave").click(); await sleep(150);
+      $("#view .lit-chips [data-sec='']").click(); await sleep(40);
+      await tick("#view .lit-hl-pickpaper"); var nPick = $$("#view .lit-hl-pick:checked").length;
+      await tick("#view .lit-hl-pickall input");
+      ok("lit pick paper and all", nPick === 2 && $$("#view .lit-hl-pick:checked").length === 3 && $("#view .lit-hl-pickpaper").checked, nPick);
+      await tick("#view .lit-hl-pickclr");
+      ok("lit pick clear", !$$("#view .lit-hl-pick:checked").length && exN("pick") === "0");
       var x3 = await wordClick("#view .lit-word-all");
-      ok("lit word all", /Brand new line/.test(x3) && /sub-scales/.test(x3) && /저장 \(0\)/.test($("#view .lit-word-new").textContent));
+      ok("lit word all", /Brand new line/.test(x3) && /sub-scales/.test(x3) && exN("new") === "0");
+      /* 저장 표시 되돌리기: all saved ones become new again, no sentence is lost */
+      $("#view .lit-unsave-all").click(); await sleep(150);
+      ok("lit unsave from menu", exN("new") === "3" && $("#view .lit-unsave-all").disabled && window.__MOCK_STORE["research/lit_ias_hl"].items.length === 3 && !window.__MOCK_STORE["research/lit_ias_hl"].items.some(function (h) { return h.savedAt || h.savedPrev; }) && !$("#view .lit-unsave"));
+      setVal($("#view .lit-hlp-lines .lit-q"), "Brand"); await sleep(40); $("#view .lit-hlp-backbtn").click(); await sleep(40);
+      ok("lit back to papers clears sentence filters", !$("#view .lit-ps").hidden && $("#view .lit-ps-see").textContent === "문장 3개 보기", $("#view .lit-ps-see").textContent);
       /* memos: the same one in a row once, a short one in front, a long one under; spacing slips; file names as titles */
       var mk = function (id, page, text, memo) { return { id: id, paperId: hlKeep[0].paperId, text: text, orig: "", page: page, section: "방법", memo: memo || "", createdAt: "2026-12-23" }; };
       await App.setDoc(L.refs("ias").hl, { items: [mk("m1", 1, "First under memo", "IRT 소개"), mk("m2", 2, "Second under memo", "IRT 소개"), mk("m3", 3, "Led by memo", "변별도 기준"), mk("m4", 4, "Long memo line", "이 문장은 방법 부분에서 표본 크기를 설명할 때 근거로 쓰면 좋겠다"), mk("m5", 5, "Plain line")] }); await sleep(120);
@@ -1327,6 +1355,7 @@
             var nAll = ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).length;
             ok("lit hl chips count figure", $$("#view .lit-chips .chip")[0].textContent === "전체" + nAll, $$("#view .lit-chips .chip").map(function (b) { return b.textContent; }).join("|") + " / " + nAll);
             /* a save that redraws the list keeps the cursor (and what I typed) in the memo box I'm in */
+            $("#view .lit-ps-see").click(); await sleep(40);
             var mItems = $$("#view .lit-hl-item"), lastId = mItems[mItems.length - 1].getAttribute("data-id");
             var mBox = mItems[mItems.length - 1].querySelector(".lit-hl-memo");
             mBox.focus(); mBox.value = "아직 저장 안 한 메모";

@@ -856,10 +856,11 @@
       var blocks;
       try { blocks = makeBlocks(); } catch (e) { window.alert(e.message); return; }
       if (!blocks) { return; }
-      var old = b.textContent; b.textContent = "만드는 중…"; b.disabled = true;
+      var old = b.textContent; b.disabled = true;
+      if (b._busy) { b._busy(true); } else { b.textContent = "만드는 중…"; }
       buildDocx(blocks).then(function (blob) { saveBlob(blob, makeName()); if (onSaved) { return onSaved(); } })
         .catch(function (err) { window.alert("Word 파일을 만들지 못했어요: " + err.message); })
-        .then(function () { b.textContent = b._label || old; b.disabled = false; });
+        .then(function () { b.disabled = false; if (b._busy) { b._busy(false); } else { b.textContent = b._label || old; } });
     });
     return b;
   }
@@ -1170,6 +1171,13 @@
       d.appendChild(el("div", "lit-hl-text", "“" + h.text + "”"));
     }
     if (opts.isNew) { var nt = el("span", "lit-hl-new", "새 문장"); nt.title = "아직 Word로 저장하지 않은 문장"; d.insertBefore(nt, d.firstChild); }
+    /* 모은 문장 tab: a box to tick instead of the bullet */
+    if (opts.pick) {
+      var pl = el("label", "lit-hl-picklab"), pi = el("input", "lit-hl-pick"); pi.type = "checkbox"; pi.checked = opts.pick.on(h.id);
+      pi.setAttribute("aria-label", "이 문장 고르기: " + String(h.text || "").slice(0, 40));
+      pi.addEventListener("change", function () { opts.pick.set([h.id], pi.checked); });
+      pl.appendChild(pi); d.classList.add("pickable"); d.insertBefore(pl, d.firstChild);
+    }
     var draft = EDIT[h.id];
     if (draft) { d.classList.add("editing"); d.appendChild(editBox()); }
     if (h.orig && !draft) { d.appendChild(el("div", "lit-hl-orig", "원문 · " + h.orig)); }
@@ -2315,7 +2323,7 @@
     var follow = H.safeGet("hds_lit_follow") !== "0";
     var tabsNav = view.querySelector(".page-tabs:last-of-type") || view.lastElementChild;
     var ctl = pageControls(view, p, tabsNav, function () { return bar; }, function () { return viewer; });
-    /* [Word로 저장 ▾] → 한국어만 | 원문 + 번역 */
+    /* [Word로 저장 ▾] → 한국어만 | 원문 + 번역 (above the 번역, next to 크게 보기) */
     function trDoc(koOnly) {
       var paper = bar.current();
       var tr = data && data.translation;
@@ -2389,7 +2397,7 @@
     }
     document.addEventListener("keydown", onTrKey);
     App.unsubs.push(function () { document.removeEventListener("keydown", onTrKey); if (trIsFull()) { document.body.classList.remove("lit-full-open"); } });
-    var trRight = el("div", "lit-tr-tools-r"); trRight.appendChild(fol); trRight.appendChild(penButton()); trRight.appendChild(trFull);
+    var trRight = el("div", "lit-tr-tools-r"); trRight.appendChild(fol); trRight.appendChild(penButton()); trRight.appendChild(word); trRight.appendChild(trFull);
     trTools.appendChild(modes); trTools.appendChild(trRight);
     c.body.appendChild(trTools);
     var pane = el("div", "lit-pane lit-tr-pane");
@@ -2423,7 +2431,7 @@
     });
     /* 해외 논문 목록 (its own, apart from 한국 논문 분석), then this paper's 모은 문장 at the very bottom */
     bar = paperBar(view, p, {
-      side: "en", list: true, status: status, word: word,
+      side: "en", list: true, status: status,
       onChange: function (paper) { show(paper); },
       onHl: function () { if (viewer) { viewer.remark(); } markTr(); if (side) { side.draw(); } }
     });
@@ -2513,14 +2521,21 @@
     tabsFor(view, p, "hl");
     /* papers · days: what is picked ({ id: 1 } / { "2026-12-23": 1 }); nothing picked = all */
     var f = { papers: {}, days: {}, sec: "", q: "" };
-    var c = ui.card(view, { tab: "Highlights", tone: "t-1", title: "모은 문장", wide: true });
+    /* 모은 문장 + [내보내기 ▾] on top, then one panel: 논문 목록 (tick papers) → [문장 N개 보기] → the sentences */
+    var root = el("section", "lit-hlp"), top = el("div", "lit-hlp-top"), topL = el("div", "lit-hlp-topl");
+    topL.appendChild(el("h2", "lit-hlp-title", "모은 문장"));
+    var savedMsg = el("p", "lit-saved-msg"); topL.appendChild(savedMsg);
+    top.appendChild(topL); root.appendChild(top);
+    var panel = el("div", "lit-hlp-panel"), paneP = el("div", "lit-ps lit-pick-papers"), paneL = el("div", "lit-hlp-lines");
+    panel.appendChild(paneP); panel.appendChild(paneL); root.appendChild(panel); view.appendChild(root);
+    paneL.hidden = true;
     var tools = el("div", "lit-hl-tools");
     /* a button that opens a small panel under it (outside click or Esc closes) */
-    function dropper(cls, label) {
+    function dropper(cls, label, parent) {
       var w = el("div", "lit-drop-wrap " + cls), b = el("button", "tool-btn lit-drop-btn"), box = el("div", "lit-drop-box");
       b.type = "button"; b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-haspopup", "dialog");
       box.setAttribute("role", "dialog"); box.setAttribute("aria-label", label); box.hidden = true;
-      w.appendChild(b); w.appendChild(box); tools.appendChild(w);
+      w.appendChild(b); w.appendChild(box); parent.appendChild(w);
       var o = { btn: b, box: box, open: function (on) { if (on) { drops.forEach(function (x) { if (x !== o) { x.open(false); } }); if (o.onOpen) { o.onOpen(); } } box.hidden = !on; b.setAttribute("aria-expanded", on ? "true" : "false"); } };
       b.addEventListener("click", function () { o.open(box.hidden); });
       w._drop = o; drops.push(o);
@@ -2531,28 +2546,70 @@
     function dropEsc(e) { if (e.key === "Escape") { drops.forEach(function (o) { if (!o.box.hidden) { o.open(false); o.btn.focus(); } }); } }
     document.addEventListener("mousedown", dropOut); document.addEventListener("keydown", dropEsc);
     App.unsubs.push(function () { document.removeEventListener("mousedown", dropOut); document.removeEventListener("keydown", dropEsc); });
-    var pd = dropper("lit-pick-papers", "논문 고르기"), dd = dropper("lit-pick-days", "모은 날짜 고르기");
+    var ex = dropper("lit-ex", "내보내기", top), dd = dropper("lit-pick-days", "모은 날짜 고르기", tools);
+    ex.btn.className = "lit-btn dark lit-ex-btn"; ex.btn.textContent = "내보내기"; ex.btn.appendChild(el("span", "lit-ex-caret", "▼"));
     var chips = el("div", "lit-chips");
     var q = el("input", "lit-q"); q.type = "search"; q.placeholder = "문장 · 메모 검색"; q.setAttribute("aria-label", "문장 검색");
     tools.appendChild(q);
-    var acts = el("div", "lit-hl-acts lit-hl-acts-top");
-    c.body.appendChild(acts);
-    var msgSlot = el("div"); c.body.appendChild(msgSlot);
-    c.body.appendChild(tools); c.body.appendChild(chips);
+    var back = el("div", "lit-hlp-back"), backBtn = el("button", "lit-btn lit-hlp-backbtn", "← 논문 목록"), backT = el("span", "lit-hlp-backt"); backBtn.type = "button";
+    back.appendChild(backBtn); back.appendChild(backT);
+    paneL.appendChild(back); paneL.appendChild(tools); paneL.appendChild(chips);
+    /* ticked sentences ({ id: 1 }): kept while I change the filter, so I can gather from several papers */
+    var ticked = {};
+    var pickBar = el("div", "lit-hl-pickbar"), allLab = el("label", "lit-hl-pickall"), allBox = el("input"), pickN = el("span", "hint lit-hl-pickn"), pickClr = el("button", "tool-btn lit-hl-pickclr", "체크 모두 풀기");
+    allBox.type = "checkbox"; pickClr.type = "button";
+    allLab.appendChild(allBox); allLab.appendChild(el("span", "", "보이는 문장 모두 고르기"));
+    pickBar.appendChild(allLab); pickBar.appendChild(pickN); pickBar.appendChild(pickClr);
+    paneL.appendChild(pickBar);
+    function tickedItems() { return st(p).hl.filter(function (h) { return ticked[h.id]; }); }
+    var pick = {
+      on: function (id) { return !!ticked[id]; },
+      set: function (ids, v) { ids.forEach(function (id) { if (v) { ticked[id] = 1; } else { delete ticked[id]; } }); drawPick(); }
+    };
+    allBox.addEventListener("change", function () { pick.set(filtered().map(function (h) { return h.id; }), allBox.checked); });
+    pickClr.addEventListener("click", function () { pick.set(Object.keys(ticked), false); });
+    /* only the boxes and the counts change, the list itself is not redrawn */
+    function drawPick() {
+      var shown = filtered(), on = tickedItems(), vis = shown.filter(function (h) { return ticked[h.id]; }).length;
+      function look(box, n, all) { box.checked = all > 0 && n === all; box.indeterminate = n > 0 && n < all; }
+      Array.prototype.forEach.call(list.querySelectorAll(".lit-hl-paper"), function (card) {
+        var bs = card.querySelectorAll(".lit-hl-pick"), n = 0;
+        Array.prototype.forEach.call(bs, function (b) { b.checked = !!ticked[b.closest(".lit-hl-item").getAttribute("data-id")]; if (b.checked) { n += 1; } });
+        look(card.querySelector(".lit-hl-pickpaper"), n, bs.length);
+      });
+      look(allBox, vis, shown.length); allBox.disabled = !shown.length;
+      pickN.textContent = on.length ? on.length + "개 체크함" + (on.length > vis ? " (지금 안 보이는 " + (on.length - vis) + "개 포함)" : "") : "문장 앞 네모를 누르면 그 문장만 Word로 받을 수 있어요";
+      pickClr.hidden = !on.length;
+      drawExport();
+    }
     var list = el("div", "lit-hl-list");
-    c.body.appendChild(list);
+    paneL.appendChild(list);
     var refs = el("div", "lit-refs");
-    c.body.appendChild(refs);
-    var copyBtn = el("button", "tool-btn", "참고문헌 복사"); copyBtn.type = "button";
-    var jsonBtn = el("button", "tool-btn", "JSON 내보내기"); jsonBtn.type = "button";
+    paneL.appendChild(refs);
+    /* one line of the 내보내기 panel: icon · name · what it does · how many */
+    var ICON = { down: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 10v7M9 14l3 3 3-3"/>', plus: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/>', check: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 14l2 2 4-4"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', undo: '<path d="M8 5L4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10H9"/>' };
+    function exRow(b, cls, icon, title, sub) {
+      b = b || el("button"); b.type = "button"; b.className = "lit-ex-row " + cls; b.textContent = "";
+      var i = el("span", "lit-ex-ic"); i.setAttribute("aria-hidden", "true");
+      i.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + ICON[icon] + "</svg>";
+      var tx = el("span", "lit-ex-tx"), t1 = el("span", "lit-ex-t", title), t2 = el("span", "lit-ex-s", sub), n = el("span", "lit-ex-n");
+      tx.appendChild(t1); tx.appendChild(t2); b.appendChild(i); b.appendChild(tx); b.appendChild(n);
+      var busy = false;
+      b._t = t1;
+      b._set = function (title2, sub2, cnt) { if (busy) { return; } t1.textContent = title2; t2.textContent = sub2; n.textContent = String(cnt); b.disabled = !cnt; };
+      b._busy = function (on) { busy = on; if (on) { t2.textContent = "만드는 중…"; } else { drawExport(); } };
+      return b;
+    }
+    var copyBtn = exRow(null, "lit-ex-refs", "copy", "참고문헌 복사", "클립보드에 복사");
+    var jsonBtn = exRow(null, "lit-ex-json", "code", "JSON 내보내기", "백업 · 다른 도구용");
+    var unsaveAll = exRow(null, "lit-unsave-all", "undo", "저장 표시 되돌리기", "");
     /* [새 문장만]: only what isn't in a Word file yet. Either button marks its sentences as saved (savedAt), so the next file has only new ones */
     var going = null;
-    function hlDoc(items, what) {
-      going = { ids: items.map(function (h) { return h.id; }), was: {} };
-      items.forEach(function (h) { going.was[h.id] = h.savedAt || ""; });
+    function hlDoc(items, what, noFilter) {
+      going = items.map(function (h) { return h.id; });
       var kept = mergeDup(items).length, gs = byPaper(items), ps = papersOf(items);
       var blocks = [{ kind: "title", runs: PROJ[p].name + ": 모은 문장 정리" },
-        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호, 굵은 글씨는 메모입니다. 저장한 날: " + H.todayStr() + filterText() }];
+        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호, 굵은 글씨는 메모입니다. 저장한 날: " + H.todayStr() + (noFilter ? "" : filterText()) }];
       function known(x) { return !!(x && (x.authors || []).filter(Boolean).length); }
       function name(g) { return known(g.paper) ? apaInText(Object.assign({}, g.paper, { offset: 0 }), null).replace(/^\(|\)$/g, "") : g.paper ? fileName(g.paper).title : g.label; }
       function under(g) { return known(g.paper) ? g.paper.title || g.paper.file || "" : g.paper ? fileName(g.paper).from : ""; }
@@ -2584,34 +2641,61 @@
       }); }
       return blocks;
     }
-    function stamp(ids, valueOf) {
+    /* savedAt = when it went into a Word file; savedPrev = the savedAt before that, so one save can be taken back even after a reload */
+    function stamp(ids, change) {
       return updateHighlights(p, function (xs) {
         return xs.map(function (h) {
           if (ids.indexOf(h.id) === -1) { return h; }
-          var o = Object.assign({}, h), v = valueOf(h.id);
-          if (v) { o.savedAt = v; } else { delete o.savedAt; }
+          var o = Object.assign({}, h); change(o);
+          if (!o.savedAt) { delete o.savedAt; } if (!o.savedPrev) { delete o.savedPrev; }
           return o;
         });
       });
     }
     function markSaved() {
-      var g = going, now = new Date().toISOString();
-      return stamp(g.ids, function () { return now; }).then(function () {
-        clear(savedMsg);
-        savedMsg.appendChild(document.createTextNode(g.ids.length + "개를 저장한 문장으로 표시했어요. 다음엔 새로 모은 문장만 저장할 수 있어요. "));
-        var un = el("button", "tool-btn lit-unsave", "표시 되돌리기"); un.type = "button";
-        un.addEventListener("click", function () { un.disabled = true; stamp(g.ids, function (id) { return g.was[id]; }).then(function () { clear(savedMsg); savedMsg.hidden = true; }); });
-        savedMsg.appendChild(un); savedMsg.hidden = false;
+      var now = new Date().toISOString();
+      ex.open(false);
+      return stamp(going, function (o) { o.savedPrev = o.savedAt; o.savedAt = now; });
+    }
+    /* under the title: the latest save and [되돌리기] (press again for the save before it) */
+    function drawSaved() {
+      var hl = st(p).hl, last = hl.reduce(function (a, h) { return h.savedAt && h.savedAt > a ? h.savedAt : a; }, "");
+      clear(savedMsg);
+      if (!last) { savedMsg.textContent = "논문 " + st(p).papers.length + "편에서 모은 문장 " + hl.length + "개"; return; }
+      var ids = hl.filter(function (h) { return h.savedAt === last; }).map(function (h) { return h.id; });
+      var d = new Date(last), old = !isNaN(d) && H.dateKey(d) !== H.todayStr();
+      savedMsg.appendChild(document.createTextNode((old ? (d.getMonth() + 1) + "월 " + d.getDate() + "일에 " : "") + ids.length + "개를 저장한 문장으로 표시했어요 · "));
+      var un = el("button", "lit-unsave", "되돌리기"); un.type = "button"; un.title = "이 문장들을 다시 새 문장으로 돌려요";
+      un.addEventListener("click", function () {
+        un.disabled = true;
+        stamp(ids, function (o) { o.savedAt = o.savedPrev; delete o.savedPrev; }).catch(function (e) { un.disabled = false; window.alert("되돌리지 못했어요: " + e.message); });
       });
+      savedMsg.appendChild(un);
+    }
+    /* [저장 표시 되돌리기]: the ticked sentences, or else the ones picked now */
+    function unsaveItems() { var t = tickedItems(); return (t.length ? t : filtered()).filter(function (h) { return h.savedAt; }); }
+    unsaveAll.addEventListener("click", function () {
+      var ids = unsaveItems().map(function (h) { return h.id; });
+      if (!ids.length || !window.confirm("저장한 문장 " + ids.length + "개를 다시 새 문장으로 돌릴까요? 문장은 지워지지 않아요.")) { return; }
+      ex.open(false);
+      stamp(ids, function (o) { delete o.savedAt; delete o.savedPrev; }).catch(function (e) { window.alert("되돌리지 못했어요: " + e.message); });
+    });
+    function drawExport() {
+      var t = tickedItems().length, all = filtered().length, nw = fresh().length, un = unsaveItems().length;
+      var only = Object.keys(f.papers).length && !Object.keys(f.days).length && !f.sec && !f.q;
+      wordPick._set("체크한 문장 저장", t ? "네모로 체크한 문장" : "문장 앞 네모를 체크하세요", t);
+      word._set(picked() ? "고른 문장 저장" : "전체 문장 저장", only ? "선택한 논문의 문장" : picked() ? "조건에 맞는 문장" : "모든 논문의 문장", all);
+      wordNew._set("새 문장만 저장", nw ? "아직 저장하지 않은 문장" : "새로 모은 문장이 없어요", nw);
+      unsaveAll._set("저장 표시 되돌리기", !un ? "저장한 문장이 없어요" : (t ? "체크한" : picked() ? "고른" : "저장한") + " 문장을 새 문장으로", un);
+      copyBtn.disabled = jsonBtn.disabled = !all;
     }
     function fresh() { return filtered().filter(function (h) { return !h.savedAt; }); }
     var wordNew = wordButton("새 문장만 Word로 저장", function () {
       var items = fresh();
-      if (!items.length) { throw new Error("새로 모은 문장이 없어요. 전에 저장한 문장까지 받으려면 [전체 Word로 저장]을 누르세요."); }
+      if (!items.length) { throw new Error("새로 모은 문장이 없어요. 전에 저장한 문장까지 받으려면 [전체 문장 저장]을 누르세요."); }
       return hlDoc(items, "새 문장");
     }, function () { return "모은문장_" + PROJ[p].short + "_새문장_" + H.todayStr() + ".docx"; }, markSaved);
-    wordNew.classList.add("lit-word-new");
-    wordNew.title = "아직 Word로 저장하지 않은 문장만 받아요";
+    exRow(wordNew, "lit-word-new", "plus", "새 문장만 저장", "");
     function picked() { return Object.keys(f.papers).length > 0 || Object.keys(f.days).length > 0 || !!f.sec || !!f.q; }
     function shownDoc() {
       var items = filtered();
@@ -2625,14 +2709,20 @@
       return "모은문장_" + PROJ[p].short + (picked() ? "_고른문장_" : "_전체_") + H.todayStr() + ".docx";
     }
     var word = wordButton("전체 Word로 저장", shownDoc, shownName, markSaved);
-    word.classList.add("lit-word-all");
+    exRow(word, "lit-word-all", "down", "전체 문장 저장", "");
     var wordDay = wordButton("이 날짜 문장 Word로 저장", shownDoc, shownName, markSaved);
     wordDay.classList.add("lit-word-day");
-    var savedMsg = el("p", "hint lit-saved-msg"); savedMsg.hidden = true;
-    msgSlot.appendChild(savedMsg);
-    acts.appendChild(wordNew);
-    acts.appendChild(word); acts.appendChild(copyBtn); acts.appendChild(jsonBtn);
-    c.body.appendChild(el("p", "hint lit-hl-tip", "Whimsical 마인드맵은 [JSON 내보내기]로 받은 파일을 연구 폴더에 두고 Claude에게 \"모은 문장 Whimsical로 정리해 줘\"라고 하면 만들어 드려요."));
+    var wordPick = wordButton("체크한 문장 Word로 저장", function () {
+      var items = tickedItems();
+      if (!items.length) { throw new Error("먼저 문장 앞 네모를 눌러 체크하세요."); }
+      return hlDoc(items, "체크한 문장", true);
+    }, function () { return "모은문장_" + PROJ[p].short + "_체크한문장_" + H.todayStr() + ".docx"; }, markSaved);
+    exRow(wordPick, "lit-word-pick", "check", "체크한 문장 저장", "");
+    ex.box.appendChild(el("div", "lit-ex-label", "Word 파일"));
+    [wordPick, word, wordNew].forEach(function (b) { ex.box.appendChild(b); });
+    ex.box.appendChild(el("div", "lit-ex-line"));
+    [unsaveAll, copyBtn, jsonBtn].forEach(function (b) { ex.box.appendChild(b); });
+    root.appendChild(el("p", "hint lit-hl-tip", "Whimsical 마인드맵은 [내보내기 › JSON 내보내기]로 받은 파일을 연구 폴더에 두고 Claude에게 \"모은 문장 Whimsical로 정리해 줘\"라고 하면 만들어 드려요."));
 
     function filterText() {
       var bits = [];
@@ -2673,14 +2763,13 @@
       });
     }
     function draw() { keepPlace(list, drawNow); }
-    function drawNow() {
+    function drawNow() { drawList(); drawPick(); drawSaved(); }
+    function drawList() {
       drawChips();
       clear(list); clear(refs);
       var items = filtered();
-      wordNew._label = "새 문장만 Word로 저장 (" + fresh().length + ")";
-      if (!wordNew.disabled) { wordNew.textContent = wordNew._label; }
-      word._label = (picked() ? "고른 문장 Word로 저장 (" : "전체 Word로 저장 (") + items.length + ")";
-      if (!word.disabled) { word.textContent = word._label; }
+      var ids0 = Object.keys(f.papers);
+      backT.textContent = (ids0.length === 1 && paperById(p, ids0[0]) ? paperLabel(paperById(p, ids0[0])) : ids0.length ? "논문 " + ids0.length + "편" : "모든 논문") + " · 문장 " + items.length + "개";
       drawDays();
       var anySaved = st(p).hl.some(function (h) { return h.savedAt; });
       if (!items.length) {
@@ -2691,6 +2780,9 @@
       byPaper(items).forEach(function (g) {
         var card = el("div", "lit-hl-paper"); if (g.paper) { card.setAttribute("data-paper", g.paper.id); }
         var hd = el("div", "lit-hl-phead");
+        var pb = el("input", "lit-hl-pickpaper"); pb.type = "checkbox"; pb.title = "이 논문 문장 모두 고르기"; pb.setAttribute("aria-label", "이 논문 문장 모두 고르기: " + g.label);
+        pb.addEventListener("change", function () { pick.set(g.items.map(function (h) { return h.id; }), pb.checked); });
+        hd.appendChild(pb);
         if (g.paper) {
           var cite = apaInText(Object.assign({}, g.paper, { offset: 0 }), null);
           hd.appendChild(el("span", "lit-hl-pcite", cite.replace(/^\(|\)$/g, "")));
@@ -2703,7 +2795,7 @@
           var xs = inOrder(p, g.items.filter(function (h) { return h.section === sec; }));
           if (!xs.length) { return; }
           card.appendChild(el("h3", "lit-h", sec + " · " + xs.length));
-          xs.forEach(function (h) { card.appendChild(hlItem(p, h, { pageOnly: true, isNew: anySaved && !h.savedAt })); });
+          xs.forEach(function (h) { card.appendChild(hlItem(p, h, { pageOnly: true, isNew: anySaved && !h.savedAt, pick: pick })); });
         });
         list.appendChild(card);
       });
@@ -2713,34 +2805,70 @@
         ps.forEach(function (x) { refs.appendChild(refEl(x)); });
       }
     }
+    /* 논문 목록: search · 한국/해외 · tick papers. Ticking changes only the boxes and the counts */
+    var psSide = "", psHead = el("div", "lit-ps-head"), psQ = el("input", "lit-ps-q"), psSides = el("div", "lit-ps-sides"), psList = el("div", "lit-ps-list"), psFoot = el("div", "lit-ps-foot");
+    psQ.type = "search"; psQ.placeholder = "저자, 연도, 제목으로 논문 찾기"; psQ.setAttribute("aria-label", "논문 찾기");
+    [["", "전체"], ["ko", "한국"], ["en", "해외"]].forEach(function (a) {
+      var b = el("button", "lit-ps-side", a[1]); b.type = "button"; b.setAttribute("data-side", a[0]);
+      b.addEventListener("click", function () { psSide = a[0]; drawPapers(); });
+      psSides.appendChild(b);
+    });
+    var psN = el("span", "lit-ps-n"), psAll = el("button", "lit-btn lit-ps-all", "모두 선택"), psClr = el("button", "lit-btn lit-ps-clr", "선택 해제"), psSee = el("button", "lit-btn dark lit-ps-see");
+    psAll.type = psClr.type = psSee.type = "button";
+    psHead.appendChild(psQ); psHead.appendChild(psSides);
+    [psN, psAll, psClr, psSee].forEach(function (x) { psFoot.appendChild(x); });
+    [psHead, psList, psFoot].forEach(function (x) { paneP.appendChild(x); });
+    function whoYear(x) {
+      if ((x.authors || []).filter(Boolean).length) { var ct = apaInText(Object.assign({}, x, { offset: 0 }), null).slice(1, -1), k = ct.lastIndexOf(", "); return k > 0 ? ct.slice(0, k) + " · " + ct.slice(k + 2) : ct; }
+      var from = fileName(x).from;
+      return !from ? "저자·연도 미표기" : /^\d{4}$/.test(from) ? from + " · 저자 미표기" : from;
+    }
+    function titleOf(x) { return ((x.authors || []).filter(Boolean).length ? x.title : fileName(x).title) || x.file || "제목 없음"; }
+    function psShown() {
+      var k = psQ.value.trim().toLowerCase(), xs = st(p).papers;
+      return xs.filter(function (x) { return sideOf(x) === "ko"; }).concat(xs.filter(function (x) { return sideOf(x) === "en"; })).filter(function (x) {
+        return (!psSide || sideOf(x) === psSide) && (!k || [x.title, x.file, x.year, (x.authors || []).join(" "), whoYear(x)].join(" ").toLowerCase().indexOf(k) !== -1);
+      });
+    }
     function drawPapers() {
       Object.keys(f.papers).forEach(function (id) { if (!paperById(p, id)) { delete f.papers[id]; } });
-      var ids = Object.keys(f.papers), one = ids.length === 1 ? paperById(p, ids[0]) : null;
-      pd.btn.textContent = (one ? paperLabel(one) : ids.length ? "논문 " + ids.length + "편 고름" : "모든 논문 (한국 + 해외)") + " ▾";
-      pd.btn.classList.toggle("picked", ids.length > 0);
-      clear(pd.box);
-      function line(cls, text, checked, some, fn) {
-        var l = el("label", "lit-pick-row " + cls), i = el("input"); i.type = "checkbox"; i.checked = checked; i.indeterminate = some;
-        i.addEventListener("change", function () { fn(i.checked); drawPapers(); draw(); });
-        l.appendChild(i); l.appendChild(el("span", "", text)); pd.box.appendChild(l);
-        return l;
-      }
-      [["ko", "한국 논문"], ["en", "해외 논문"]].forEach(function (g) {
-        var xs = st(p).papers.filter(function (x) { return sideOf(x) === g[0]; });
-        if (!xs.length) { return; }
-        var on = xs.filter(function (x) { return f.papers[x.id]; }).length;
-        line("lit-pick-all", g[1] + " 전체 (" + xs.length + "편)", on === xs.length, on > 0 && on < xs.length, function (v) { xs.forEach(function (x) { if (v) { f.papers[x.id] = 1; } else { delete f.papers[x.id]; } }); }).setAttribute("data-side", g[0]);
-        xs.forEach(function (x) {
-          var n = st(p).hl.filter(function (h) { return h.paperId === x.id; }).length;
-          var l = line("", paperLabel(x), !!f.papers[x.id], false, function (v) { if (v) { f.papers[x.id] = 1; } else { delete f.papers[x.id]; } });
-          l.setAttribute("data-paper", x.id); l.appendChild(el("span", "chip-n", String(n)));
-        });
+      Array.prototype.forEach.call(psSides.children, function (b) { var on = b.getAttribute("data-side") === psSide; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      var foc = psList.contains(document.activeElement) ? document.activeElement.closest(".lit-pick-row").getAttribute("data-paper") : null;
+      clear(psList);
+      var xs = psShown();
+      xs.forEach(function (x) {
+        var l = el("label", "lit-pick-row"), i = el("input"), tx = el("span", "lit-pick-tx"); i.type = "checkbox"; l.setAttribute("data-paper", x.id);
+        i.addEventListener("change", function () { if (i.checked) { f.papers[x.id] = 1; } else { delete f.papers[x.id]; } drawTicks(); draw(); });
+        var tt = el("span", "lit-pick-t", titleOf(x)); tt.title = titleOf(x);
+        tx.appendChild(tt); tx.appendChild(el("span", "lit-pick-s", whoYear(x)));
+        l.appendChild(i); l.appendChild(tx);
+        l.appendChild(el("span", "lit-pick-n", String(st(p).hl.filter(function (h) { return h.paperId === x.id; }).length)));
+        psList.appendChild(l);
+        if (foc === x.id) { i.focus({ preventScroll: true }); }
       });
-      if (!st(p).papers.length) { pd.box.appendChild(el("p", "hint", "아직 논문이 없어요.")); }
-      var clr = el("button", "tool-btn", "모든 논문 보기"); clr.type = "button"; clr.disabled = !ids.length;
-      clr.addEventListener("click", function () { f.papers = {}; drawPapers(); draw(); });
-      pd.box.appendChild(clr);
+      if (!xs.length) { psList.appendChild(ui.empty(st(p).papers.length ? "찾는 논문이 없어요." : "아직 논문이 없어요. [한국 논문 분석] · [해외 논문 분석] 탭에서 PDF를 열어 보세요.")); }
+      drawTicks();
     }
+    function drawTicks() {
+      Array.prototype.forEach.call(psList.querySelectorAll(".lit-pick-row"), function (l) { var on = !!f.papers[l.getAttribute("data-paper")]; l.classList.toggle("on", on); l.querySelector("input").checked = on; });
+      var n = Object.keys(f.papers).length, xs = psShown(), m = filtered().length;
+      psN.textContent = n ? n + "편 선택" : "선택하지 않으면 모든 논문의 문장을 보여요";
+      psClr.hidden = !n; psAll.hidden = !xs.length || xs.every(function (x) { return f.papers[x.id]; });
+      psSee.textContent = "문장 " + m + "개 보기"; psSee.disabled = !m;
+    }
+    psQ.addEventListener("input", drawPapers);
+    psAll.addEventListener("click", function () { psShown().forEach(function (x) { f.papers[x.id] = 1; }); drawTicks(); draw(); });
+    psClr.addEventListener("click", function () { f.papers = {}; drawTicks(); draw(); });
+    function toLines(on) {
+      paneP.hidden = on; paneL.hidden = !on;
+      /* the sentence filters belong to the sentence screen, so the counts on the 논문 목록 are always whole papers */
+      if (!on) { f.days = {}; f.sec = ""; f.q = q.value = ""; drawPapers(); }
+      draw();
+      if (root.getBoundingClientRect().top < 0) { root.scrollIntoView({ block: "start" }); }
+      (on ? backBtn : psSee).focus({ preventScroll: true });
+    }
+    psSee.addEventListener("click", function () { toLines(true); });
+    backBtn.addEventListener("click", function () { toLines(false); });
     /* small calendar: days with 모은 문장 show how many; press a day to pick it (several are fine), press again to let go */
     var calMonth = null;
     function drawDays() {
@@ -2793,8 +2921,9 @@
       drawDays();
     };
     q.addEventListener("input", function () { f.q = q.value.trim(); draw(); });
-    copyBtn.addEventListener("click", function () { H.copyText(papersOf(filtered()).map(apaRef).join("\n"), copyBtn); });
+    copyBtn.addEventListener("click", function () { H.copyText(papersOf(filtered()).map(apaRef).join("\n"), copyBtn._t); });
     jsonBtn.addEventListener("click", function () {
+      ex.open(false);
       var items = filtered();
       var obj = { type: "hds-lit-highlights", version: 1, project: p, exportedAt: new Date().toISOString(),
         papers: papersOf(items).map(function (x) { return Object.assign({}, x, { apa: apaRef(x) }); }),
