@@ -2315,7 +2315,8 @@
     var follow = H.safeGet("hds_lit_follow") !== "0";
     var tabsNav = view.querySelector(".page-tabs:last-of-type") || view.lastElementChild;
     var ctl = pageControls(view, p, tabsNav, function () { return bar; }, function () { return viewer; });
-    var word = wordButton("Word로 저장", function () {
+    /* [Word로 저장 ▾] → 한국어만 | 원문 + 번역 */
+    function trDoc(koOnly) {
       var paper = bar.current();
       var tr = data && data.translation;
       if (!paper || !tr || !tr.length) { throw new Error("저장할 번역이 없어요."); }
@@ -2323,11 +2324,25 @@
       var lastPage = null;
       tr.forEach(function (t) {
         if (t.page && t.page !== lastPage) { blocks.push({ kind: "h3", runs: "PDF " + t.page + "쪽" }); lastPage = t.page; }
-        if (t.en) { blocks.push({ kind: "small", runs: t.en }); }
+        /* a paragraph with no translation yet keeps its English, so nothing goes missing */
+        if (t.en && (!koOnly || !t.ko)) { blocks.push({ kind: "small", runs: (koOnly ? "[번역 없음] " : "") + t.en }); }
         if (t.ko) { blocks.push(trIsFig(t) ? { kind: "small", runs: "[그림 · 표] " + t.ko } : { kind: "p", runs: t.ko }); }
       });
       return blocks;
-    }, function () { return "번역_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
+    }
+    var word = el("span", "lit-drop-wrap lit-word-menu"), wmBtn = el("button", "tool-btn", "Word로 저장 ▾"), wmBox = el("div", "lit-drop-box");
+    wmBtn.type = "button"; wmBtn.setAttribute("aria-expanded", "false"); wmBox.hidden = true;
+    function wmOpen(on) { wmBox.hidden = !on; wmBtn.setAttribute("aria-expanded", on ? "true" : "false"); }
+    [["한국어만", "ko", true], ["원문 + 번역", "both", false]].forEach(function (m) {
+      var b0 = wordButton(m[0], function () { return trDoc(m[2]); }, function () { return "번역_" + PROJ[p].short + "_" + fileTag(bar.current()) + (m[2] ? "_한국어" : "") + ".docx"; }, function () { wmOpen(false); });
+      b0.setAttribute("data-word", m[1]); wmBox.appendChild(b0);
+    });
+    wmBtn.addEventListener("click", function () { wmOpen(wmBox.hidden); });
+    function wmOut(e) { if (!word.contains(e.target)) { wmOpen(false); } }
+    function wmEsc(e) { if (e.key === "Escape" && !wmBox.hidden) { wmOpen(false); wmBtn.focus(); } }
+    document.addEventListener("mousedown", wmOut); document.addEventListener("keydown", wmEsc);
+    App.unsubs.push(function () { document.removeEventListener("mousedown", wmOut); document.removeEventListener("keydown", wmEsc); });
+    word.appendChild(wmBtn); word.appendChild(wmBox);
     var bar = null, side = null;
 
     var split = el("div", "lit-split lit-tr-split");

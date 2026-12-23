@@ -1608,3 +1608,7 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-cal-foot .tool-btn { white-space: nowrap; }
 .lit-cal-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 10px; }
 @media (max-width: 560px) { .lit-hl-tools { position: relative; } .lit-hl-tools .lit-drop-wrap { position: static; } .lit-pick-days .lit-drop-box { width: min(288px, 100%); } .lit-pick-papers .lit-drop-box { width: 100%; } .lit-hl-tools .lit-drop-btn { max-width: calc(100vw - 48px); } }
+.lit-word-menu { display: inline-block; }
+.lit-word-menu .lit-drop-box { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; padding: 8px; }
+.lit-word-menu .lit-drop-box:not([hidden]) { display: flex; flex-direction: column; gap: 6px; }
+.lit-word-menu .lit-word { white-space: nowrap; }

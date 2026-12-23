@@ -1048,6 +1048,19 @@
     $$("#view .lit-modes .chip")[0].click(); await sleep(30);
     ok("lit translation ko-only", $("#view .lit-tr").classList.contains("ko-only") && $$("#view .lit-modes .chip")[0].textContent === "번역만");
     $$("#view .lit-modes .chip")[1].click(); await sleep(30);
+    if (libsOk) {
+      var trSave = async function (which) {
+        var got = null, name = "", mkUrl = URL.createObjectURL, aClick = HTMLAnchorElement.prototype.click;
+        URL.createObjectURL = function (b) { got = b; return mkUrl.call(URL, b); }; HTMLAnchorElement.prototype.click = function () { name = this.download; };
+        $("#view .lit-word-menu > .tool-btn").click(); $("#view .lit-word-menu [data-word='" + which + "']").click();
+        for (var tw1 = 0; tw1 < 60 && !name; tw1++) { await sleep(50); }
+        await sleep(60); URL.createObjectURL = mkUrl; HTMLAnchorElement.prototype.click = aClick;
+        return { name: name, xml: got ? await (await JSZip.loadAsync(got)).file("word/document.xml").async("string") : "" };
+      };
+      var trKo = await trSave("ko"), trBoth = await trSave("both");
+      ok("lit translation word ko only", /문항은 묶였다/.test(trKo.xml) && !/Items were grou/.test(trKo.xml) && /_한국어\.docx$/.test(trKo.name) && $("#view .lit-word-menu .lit-drop-box").hidden, trKo.name);
+      ok("lit translation word both", /문항은 묶였다/.test(trBoth.xml) && /Items were grou/.test(trBoth.xml) && !/한국어/.test(trBoth.name), trBoth.name);
+    }
     ok("lit translation with original", !$("#view .lit-tr").classList.contains("ko-only") && /Items were grouped/.test($("#view .lit-tr").textContent));
     var trCards = $$("#view > .card, #view .card").filter(function (c0) { return !c0.closest(".lit-split"); });
     ok("lit translation papers + highlights at bottom", !!$("#view .lit-bar .lit-plist") && $$("#view .lit-bar .lit-prow").length === 1 && !$("#view .lit-select") && trCards.length >= 2 && trCards[trCards.length - 1].classList.contains("lit-tr-hl") && trCards[trCards.length - 2].classList.contains("lit-bar") && $$("#view .lit-tr-hl .lit-side-pane .lit-hl-item").length >= 1, trCards.map(function (c0) { return c0.className; }).join(" / "));
