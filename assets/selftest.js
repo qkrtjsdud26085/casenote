@@ -1063,13 +1063,38 @@
     $$("#view .lit-chips .chip")[1].click(); await sleep(30);
     ok("lit filter", $$("#view .lit-hl-item").length === 0 && !!$("#view .lit-hl-list .empty-state"));
     $$("#view .lit-chips .chip")[0].click(); await sleep(30);
-    var hps = $("#view .lit-hl-tools .lit-select");
-    ok("lit hl side groups", Array.prototype.map.call(hps.querySelectorAll("optgroup"), function (g) { return g.label; }).join("|") === "한국 논문|해외 논문" && $("#view .lit-hl-pside").textContent === "해외", hps.innerHTML);
-    hps.value = "@ko"; change(hps); await sleep(40);
-    var nKo = $$("#view .lit-hl-item").length;
-    hps.value = "@en"; change(hps); await sleep(40);
-    ok("lit hl filter by side", nKo === 0 && $$("#view .lit-hl-item").length === 1, nKo + " / " + $$("#view .lit-hl-item").length);
-    hps.value = ""; change(hps); await sleep(40);
+    var pBtn = $("#view .lit-pick-papers .lit-drop-btn"), pTick = async function (sel) { var i = $("#view .lit-pick-papers " + sel + " input"); i.checked = !i.checked; change(i); await sleep(40); };
+    pBtn.click(); await sleep(30);
+    ok("lit hl side groups", !$("#view .lit-pick-papers .lit-drop-box").hidden && /해외 논문 전체/.test($("#view .lit-pick-papers .lit-drop-box").textContent) && $("#view .lit-hl-pside").textContent === "해외", $("#view .lit-pick-papers .lit-drop-box").textContent);
+    var hId = window.__MOCK_STORE["research/lit_ias_hl"].items[0].paperId, hlOne = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias_hl"].items)), ppOne = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias"].papers));
+    await App.setDoc(L.refs("ias").list, { papers: ppOne.concat([{ id: "pk1", title: "Pick one", authors: ["Aa, B."], year: "2001", lang: "en" }, { id: "pk2", title: "고르기 둘", authors: ["김고름"], year: "2002", lang: "ko" }]) });
+    await App.setDoc(L.refs("ias").hl, { items: hlOne.concat([{ id: "pa", paperId: "pk1", text: "Line A", page: 1, section: "서론", createdAt: "2026-11-05T03:00:00Z" }, { id: "pb", paperId: "pk2", text: "문장 B", page: 1, section: "서론", createdAt: "2026-11-06T03:00:00Z" }]) }); await sleep(80);
+    await pTick("[data-paper='pk1']"); var nP1 = $$("#view .lit-hl-item").length;
+    await pTick("[data-paper='pk2']"); var nP2 = $$("#view .lit-hl-item").length;
+    ok("lit hl pick several papers", nP1 === 1 && nP2 === 2 && !$("#view .lit-pick-papers .lit-drop-box").hidden && /논문 2편 고름/.test(pBtn.textContent) && /고른 문장 Word로 저장 \(2\)/.test($("#view .lit-word-all").textContent), nP1 + " / " + nP2 + " " + pBtn.textContent);
+    await pTick("[data-side='en']");
+    ok("lit hl pick a whole side", $$("#view .lit-hl-item").length === 3 && $("#view .lit-pick-papers [data-paper='" + hId + "'] input").checked);
+    $("#view .lit-pick-papers .lit-drop-box > .tool-btn").click(); await sleep(40);
+    /* calendar */
+    $("#view .lit-pick-days .lit-drop-btn").click(); await sleep(30);
+    ok("lit cal opens, other panel closes", !$("#view .lit-pick-days .lit-drop-box").hidden && $("#view .lit-pick-papers .lit-drop-box").hidden && $("#view .lit-word-day").disabled);
+    for (var cm = 0; cm < 400 && !$("#view .lit-cal-day[data-day='2026-11-05']"); cm++) { $("#view .lit-cal-head [data-k='" + ($("#view .lit-cal-day").getAttribute("data-day") > "2026-11" ? "m-1" : "m1") + "']").click(); }
+    ok("lit cal counts", $("#view .lit-cal-day[data-day='2026-11-05'] small").textContent === "1" && $("#view .lit-cal-day[data-day='2026-11-07']").disabled);
+    $("#view .lit-cal-day[data-day='2026-11-05']").click(); await sleep(30);
+    var nD1 = $$("#view .lit-hl-item").length, tD1 = $("#view .lit-hl-list").textContent;
+    $("#view .lit-cal-day[data-day='2026-11-06']").click(); await sleep(30);
+    ok("lit cal picks days", nD1 === 1 && /Line A/.test(tD1) && $$("#view .lit-hl-item").length === 2 && /2026-11-05 외 1일/.test($("#view .lit-pick-days .lit-drop-btn").textContent) && /저장 \(2\)/.test($("#view .lit-word-day").textContent) && !$("#view .lit-word-day").disabled, nD1 + tD1);
+    if (libsOk) {
+      var dayName = "", dayClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { dayName = this.download; };
+      $("#view .lit-word-day").click(); for (var dw = 0; dw < 60 && !dayName; dw++) { await sleep(50); } await sleep(150);
+      HTMLAnchorElement.prototype.click = dayClick;
+      ok("lit cal saves picked days", dayName === "모은문장_IAS_2026-11-05~2026-11-06_모은날.docx" && window.__MOCK_STORE["research/lit_ias_hl"].items.filter(function (h) { return h.savedAt; }).map(function (h) { return h.id; }).join() === "pa,pb", dayName);
+    }
+    $("#view .lit-cal-foot [data-k='all']").click(); await sleep(30);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    ok("lit cal clears and closes", $$("#view .lit-hl-item").length === 3 && $("#view .lit-pick-days .lit-drop-box").hidden);
+    await App.setDoc(L.refs("ias").list, { papers: ppOne }); await App.setDoc(L.refs("ias").hl, { items: hlOne }); await sleep(80);
     var hsel = $("#view .lit-hl-sec"); hsel.value = "논의"; change(hsel); await sleep(80);
     ok("lit change section", ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [])[0].section === "논의");
     /* ✎ fix a collected sentence by hand */
@@ -1104,10 +1129,11 @@
       ok("lit new tag", $$("#view .lit-hl-new").length === 2 && /저장 \(2\)/.test($("#view .lit-word-new").textContent));
       var x2 = await wordClick("#view .lit-word-new");
       ok("lit word new only", /Brand new line/.test(x2) && !/sub-scales/.test(x2), x2.slice(0, 300));
-      ok("lit word contents page", (x2.match(/PAGEREF lit\w+ \\# "00"/g) || []).length === 3 && /w:name="lit0"/.test(x2) && !!wordClick.zip.file("word/settings.xml") && !/leader|pBdr|w:shd/.test(x2) && (x2.match(/w:color w:val="(\w+)"/g) || []).every(function (m) { return /7F7F7F|595959/.test(m); }));
+      ok("lit word contents page", (x2.match(/PAGEREF lit\w+ \\# "00"/g) || []).length === 3 && /w:name="lit0"/.test(x2) && !!wordClick.zip.file("word/settings.xml") && !/leader/.test(x2));
+      ok("lit word numbered like my notes", /<w:pStyle w:val="Title"\/>/.test(x2) && />1\. <\/w:t>.*?한눈에 보기/.test(x2) && /<w:tblStyle w:val="LitGrid"\/>/.test(x2) && />2\. <\/w:t>/.test(x2) && />2\.1 <\/w:t>/.test(x2) && /<w:pStyle w:val="ListBullet"\/>/.test(x2) && !!wordClick.zip.file("word/numbering.xml"));
       $("#view .lit-unsave").click(); await sleep(150);
       ok("lit word undo mark", /저장 \(2\)/.test($("#view .lit-word-new").textContent) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt, $("#view .lit-word-new").textContent);
-      var x3 = await wordClick("#view .lit-word:not(.lit-word-new)");
+      var x3 = await wordClick("#view .lit-word-all");
       ok("lit word all", /Brand new line/.test(x3) && /sub-scales/.test(x3) && /저장 \(0\)/.test($("#view .lit-word-new").textContent));
       URL.createObjectURL = realUrl;
       await App.setDoc(L.refs("ias").hl, { items: hlKeep }); await sleep(100);
@@ -1118,7 +1144,7 @@
       var dblob = await L.buildDocx([{ kind: "title", runs: "제목 & <test>" }, { kind: "ref", runs: L.apaRefRuns(pr) }, { kind: "quote", runs: "한 줄\n두 줄" }]);
       var dz = await JSZip.loadAsync(dblob);
       var dxml = await dz.file("word/document.xml").async("string");
-      ok("lit docx", dblob.size > 500 && /Forrest, S\./.test(dxml) && /<w:i\/>/.test(dxml) && /제목 &amp; &lt;test&gt;/.test(dxml) && /<w:br\/>/.test(dxml) && !!dz.file("word/styles.xml") && /w:hanging="720"/.test(dxml), dxml.slice(0, 200));
+      ok("lit docx", dblob.size > 500 && /Forrest, S\./.test(dxml) && /<w:i\/>/.test(dxml) && /제목 &amp; &lt;test&gt;/.test(dxml) && /<w:br\/>/.test(dxml) && !!dz.file("word/styles.xml") && /<w:pStyle w:val="LitRef"\/>/.test(dxml), dxml.slice(0, 200));
       var pjsOk = false; try { await Promise.race([L.loadPdfjs(), sleep(10000).then(function () { throw new Error("timeout"); })]); pjsOk = true; } catch (e) { pjsOk = false; }
       ok("lit pdf.js load (cdnjs)", pjsOk);
       if (pjsOk) {

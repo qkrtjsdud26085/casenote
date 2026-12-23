@@ -723,20 +723,48 @@
 
   /* ---------- Word (.docx) — built here with JSZip, nothing uploaded ---------- */
   function xmlEsc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  /* blocks: { kind: "title"|"h2"|"h3"|"p"|"quote"|"ref"|"small"|"bullet", runs: [{ text, italic, bold }] | text } */
+  /* blocks: { kind: "title"|"h2"|"h3"|"p"|"ref"|"small"|"bullet", runs: [{ text, italic, bold, small, color }] | text } · "table" · "toc" · "newpage" · "image" */
+  function stylesXml() {
+    var KF = '<w:rFonts w:ascii="맑은 고딕" w:eastAsia="맑은 고딕" w:hAnsi="맑은 고딕" w:cs="맑은 고딕"/>', LN = "4F81BD";
+    function ps(id, name, ppr, rpr) { return '<w:style w:type="paragraph" w:styleId="' + id + '"><w:name w:val="' + name + '"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>' + ppr + "</w:pPr><w:rPr>" + rpr + "</w:rPr></w:style>"; }
+    function line(k, sz) { return "<w:" + k + ' w:val="single" w:sz="' + (sz || 8) + '" w:space="0" w:color="' + LN + '"/>'; }
+    var navy = '<w:b/><w:color w:val="1F3864"/>';
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>' + KF + '<w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="ko-KR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+      '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>' +
+      ps("Title", "Title", '<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="4" w:color="' + LN + '"/></w:pBdr><w:spacing w:after="300" w:line="264" w:lineRule="auto"/>', navy + '<w:sz w:val="36"/>') +
+      ps("Heading1", "heading 1", '<w:keepNext/><w:keepLines/><w:spacing w:before="480" w:after="40"/><w:outlineLvl w:val="0"/>', navy + '<w:sz w:val="28"/>') +
+      ps("Heading2", "heading 2", '<w:keepNext/><w:keepLines/><w:spacing w:before="200" w:after="20"/><w:outlineLvl w:val="1"/>', navy + '<w:sz w:val="24"/>') +
+      ps("ListBullet", "List Bullet", '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>', "") +
+      ps("LitSmall", "작은 글", '<w:spacing w:after="60"/>', '<w:color w:val="595959"/><w:sz w:val="19"/>') +
+      ps("LitRef", "참고문헌", '<w:ind w:left="454" w:hanging="454"/>', '<w:sz w:val="19"/>') +
+      '<w:style w:type="table" w:styleId="LitGrid"><w:name w:val="정리 표"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblBorders>' + line("top") + line("left") + line("bottom") + line("right") + line("insideH") + line("insideV") + '</w:tblBorders></w:tblPr>' +
+      '<w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders>' + line("bottom", 18) + '</w:tcBorders></w:tcPr></w:tblStylePr><w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="D3DFEE"/></w:tcPr></w:tblStylePr></w:style></w:styles>';
+  }
+  var NUMBERING = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
   function docxXml(blocks) {
-    /* black and gray only, no borders or fills. Big headings are large and bold, small headings plain bold, extra lines small gray */
+    /* the look of the user's own "IAS_분석방법론_정리.docx": navy title with a line under it, numbered headings (1. → 1.1),
+       body text, real bullets, light-blue grid tables, small hanging references. The styles are real Word styles (STYLES below) */
     var P = {
-      title: { ppr: '<w:spacing w:after="60"/>', rpr: '<w:b/><w:sz w:val="36"/>' },
-      h2: { ppr: '<w:keepNext/><w:spacing w:before="560" w:after="60"/><w:outlineLvl w:val="0"/>', rpr: '<w:b/><w:sz w:val="30"/>' },
-      sub: { ppr: '<w:keepNext/><w:spacing w:after="120"/>', rpr: '<w:sz w:val="18"/><w:color w:val="7F7F7F"/>' },
-      h3: { ppr: '<w:keepNext/><w:spacing w:before="280" w:after="80"/><w:outlineLvl w:val="1"/>', rpr: '<w:b/><w:sz w:val="23"/><w:color w:val="595959"/>' },
-      p: { ppr: '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>', rpr: "" },
-      bullet: { ppr: '<w:spacing w:after="80"/><w:ind w:left="360" w:hanging="240"/>', rpr: "" },
-      quote: { ppr: '<w:spacing w:before="140" w:after="40" w:line="300" w:lineRule="auto"/>', rpr: "" },
-      small: { ppr: '<w:spacing w:after="60"/>', rpr: '<w:sz w:val="18"/><w:color w:val="7F7F7F"/>' },
-      ref: { ppr: '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/><w:ind w:left="720" w:hanging="720"/>', rpr: "" }
+      title: '<w:pStyle w:val="Title"/>', h2: '<w:pStyle w:val="Heading1"/>', h3: '<w:pStyle w:val="Heading2"/>', p: "",
+      bullet: '<w:pStyle w:val="ListBullet"/>', small: '<w:pStyle w:val="LitSmall"/>', ref: '<w:pStyle w:val="LitRef"/>'
     };
+    var n1 = 0, n2 = 0;
+    function headNo(kind) {
+      if (kind === "h2") { n1 += 1; n2 = 0; return n1 + ". "; }
+      if (kind === "h3" && n1) { n2 += 1; return n1 + "." + n2 + " "; }
+      return "";
+    }
+    /* { kind: "table", head: [..], rows: [[..]], widths: [twips] } */
+    function tableXml(b) {
+      function row(cells, head) {
+        return "<w:tr><w:trPr><w:cantSplit/>" + (head ? "<w:tblHeader/>" : "") + "</w:trPr>" + cells.map(function (t, i) {
+          return '<w:tc><w:tcPr><w:tcW w:w="' + b.widths[i] + '" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:before="20" w:after="40" w:line="276" w:lineRule="auto"/></w:pPr><w:r><w:rPr>' + (head || !i ? "<w:b/>" : "") + '<w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">' + xmlEsc(t) + "</w:t></w:r></w:p></w:tc>";
+        }).join("") + "</w:tr>";
+      }
+      return '<w:tbl><w:tblPr><w:tblStyle w:val="LitGrid"/><w:tblW w:w="' + b.widths.reduce(function (x, y) { return x + y; }, 0) + '" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid>' +
+        b.widths.map(function (x) { return '<w:gridCol w:w="' + x + '"/>'; }).join("") + "</w:tblGrid>" + row(b.head, true) + b.rows.map(function (r) { return row(r, false); }).join("") + "</w:tbl><w:p/>";
+    }
     /* 목차: "05  큰 제목" with small gray "서론 · 방법" under the title, no dotted line. The number is Word's own page number
        (PAGEREF, filled in when Word opens the file), so it is never made up here; the gaps shrink so the list stays on one page */
     var marks = 0, tocN = blocks.filter(function (b) { return b.kind === "toc"; }).length;
@@ -751,11 +779,12 @@
     }
     var body = blocks.map(function (b) {
       if (b.kind === "toc") { return tocXml(b); }
+      if (b.kind === "table") { return tableXml(b); }
       if (b.kind === "newpage") { return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'; }
-      var st0 = P[b.kind] || P.p;
-      var runs = typeof b.runs === "string" ? [{ text: b.runs }] : (b.runs || []);
+      var runs = typeof b.runs === "string" ? [{ text: b.runs }] : (b.runs || []), no = headNo(b.kind);
+      if (no) { runs = [{ text: no }].concat(runs); }
       var rs = runs.map(function (r) {
-        var rpr = st0.rpr + (r.bold ? "<w:b/>" : "") + (r.italic ? "<w:i/>" : "") + (r.color ? '<w:color w:val="' + r.color + '"/>' : "");
+        var rpr = (r.bold ? "<w:b/>" : "") + (r.italic ? "<w:i/>" : "") + (r.color ? '<w:color w:val="' + r.color + '"/>' : "") + (r.small ? '<w:sz w:val="19"/>' : "");
         return String(r.text).split("\n").map(function (line, i) {
           return "<w:r>" + (rpr ? "<w:rPr>" + rpr + "</w:rPr>" : "") + (i ? "<w:br/>" : "") + '<w:t xml:space="preserve">' + xmlEsc(line) + "</w:t></w:r>";
         }).join("");
@@ -772,10 +801,10 @@
         return '<w:p><w:pPr><w:spacing w:before="120" w:after="60"/></w:pPr>' + rs + "</w:p>";
       }
       if (b.mark) { marks += 1; rs = '<w:bookmarkStart w:id="' + marks + '" w:name="' + b.mark + '"/>' + rs + '<w:bookmarkEnd w:id="' + marks + '"/>'; }
-      return "<w:p><w:pPr>" + st0.ppr + "</w:pPr>" + rs + "</w:p>";
+      return "<w:p><w:pPr>" + (P[b.kind] || "") + "</w:pPr>" + rs + "</w:p>";
     }).join("");
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' + body +
-      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1304" w:bottom="1440" w:left="1304" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr></w:body></w:document>';
+      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1247" w:right="1247" w:bottom="1247" w:left="1247" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>';
   }
   /* image blocks: { kind: "image", img (data URL) | load() → Promise of { img, w, h }, w, h } */
   function buildDocx(blocks) {
@@ -797,10 +826,11 @@
         add.call(z, "word/media/" + b.file, m[2], { base64: true, createFolders: false });
         rels += '<Relationship Id="' + b.rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + b.file + '"/>';
       });
-      z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' + (hasToc ? '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' : "") + '</Types>');
+      z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' + (hasToc ? '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' : "") + '</Types>');
       z.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-      z.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + rels + '</Relationships>');
-      z.file("word/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="맑은 고딕" w:eastAsia="맑은 고딕" w:hAnsi="맑은 고딕" w:cs="맑은 고딕"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="ko-KR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>');
+      z.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdNum" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' + rels + '</Relationships>');
+      z.file("word/styles.xml", stylesXml());
+      z.file("word/numbering.xml", NUMBERING);
       z.file("word/document.xml", docxXml(blocks));
       return z.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
     });
@@ -864,16 +894,12 @@
       xs = inOrder(p, xs);
       xs.forEach(function (h) {
         var paper = paperById(p, h.paperId);
-        if (h.fig) {
-          out.push({ kind: "quote", runs: [{ text: "[그림 · 표] " + h.text + " " }, { text: citeFor(paper, h), color: "7F7F7F" }] });
-          out.push({ kind: "image", w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } });
-          if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
-          return;
-        }
-        out.push({ kind: "quote", runs: [{ text: "“" + h.text + "” " }, { text: citeFor(paper, h), color: "7F7F7F" }] });
-        if (h.orig) { out.push({ kind: "small", runs: "원문: " + h.orig }); }
-        if (h.ko) { out.push({ kind: "small", runs: "번역: " + h.ko }); }
-        if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
+        var runs = [{ text: (h.fig ? "[그림 · 표] " : "") + h.text + " " }, { text: citeFor(paper, h), color: "7F7F7F" }];
+        if (h.orig) { runs.push({ text: "\n원문: " + h.orig, small: true, color: "595959" }); }
+        if (h.ko) { runs.push({ text: "\n번역: " + h.ko, small: true, color: "595959" }); }
+        if (h.memo) { runs.push({ text: "\n메모. ", bold: true }, { text: h.memo }); }
+        out.push({ kind: "bullet", runs: runs });
+        if (h.fig) { out.push({ kind: "image", w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } }); }
       });
     });
     return out;
@@ -2135,11 +2161,11 @@
       var paper = bar.current();
       if (!paper) { throw new Error("먼저 논문을 고르세요."); }
       var s = (sum.data() && sum.data().summary) || {};
-      var blocks = [{ kind: "title", runs: "선행 논문 분석 · " + PROJ[p].name }, { kind: "small", runs: "저장한 날 " + H.todayStr() }];
+      var blocks = [{ kind: "title", runs: PROJ[p].name + ": 선행 논문 정리" }, { kind: "p", runs: (paper.title || paper.file || "") + "의 요약과 모은 문장을 정리한 자료입니다. 저장한 날: " + H.todayStr() }];
       blocks.push({ kind: "h2", runs: "서지 정보 (APA 7)" }, { kind: "ref", runs: apaRefRuns(paper) });
       if (s.fit && s.fit.length) {
         blocks.push({ kind: "h2", runs: "내 논문에 쓸 만한 점" });
-        s.fit.forEach(function (f) { blocks.push({ kind: "bullet", runs: "• " + (typeof f === "string" ? f : f.text) }); });
+        s.fit.forEach(function (f) { blocks.push({ kind: "bullet", runs: typeof f === "string" ? f : f.text }); });
       }
       var anySum = SUM_PARTS.some(function (x) { return s[x.key]; });
       if (anySum) {
@@ -2241,7 +2267,7 @@
       var paper = bar.current();
       var tr = data && data.translation;
       if (!paper || !tr || !tr.length) { throw new Error("저장할 번역이 없어요."); }
-      var blocks = [{ kind: "title", runs: "번역 전문 · " + (paper.title || "") }, { kind: "ref", runs: apaRefRuns(paper) }];
+      var blocks = [{ kind: "title", runs: (paper.title || "") + ": 번역 전문" }, { kind: "ref", runs: apaRefRuns(paper) }];
       var lastPage = null;
       tr.forEach(function (t) {
         if (t.page && t.page !== lastPage) { blocks.push({ kind: "h3", runs: "PDF " + t.page + "쪽" }); lastPage = t.page; }
@@ -2418,13 +2444,30 @@
   /* ========== 모은 문장 탭 ========== */
   function renderHighlights(view, p) {
     tabsFor(view, p, "hl");
-    var f = { paper: "", sec: "", q: "" };
+    /* papers · days: what is picked ({ id: 1 } / { "2026-12-23": 1 }); nothing picked = all */
+    var f = { papers: {}, days: {}, sec: "", q: "" };
     var c = ui.card(view, { tab: "Highlights", tone: "t-1", title: "모은 문장", wide: true });
     var tools = el("div", "lit-hl-tools");
-    var psel = el("select", "lit-select"); psel.setAttribute("aria-label", "논문으로 거르기");
+    /* a button that opens a small panel under it (outside click or Esc closes) */
+    function dropper(cls, label) {
+      var w = el("div", "lit-drop-wrap " + cls), b = el("button", "tool-btn lit-drop-btn"), box = el("div", "lit-drop-box");
+      b.type = "button"; b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-haspopup", "dialog");
+      box.setAttribute("role", "dialog"); box.setAttribute("aria-label", label); box.hidden = true;
+      w.appendChild(b); w.appendChild(box); tools.appendChild(w);
+      var o = { btn: b, box: box, open: function (on) { if (on) { drops.forEach(function (x) { if (x !== o) { x.open(false); } }); if (o.onOpen) { o.onOpen(); } } box.hidden = !on; b.setAttribute("aria-expanded", on ? "true" : "false"); } };
+      b.addEventListener("click", function () { o.open(box.hidden); });
+      w._drop = o; drops.push(o);
+      return o;
+    }
+    var drops = [];
+    function dropOut(e) { drops.forEach(function (o) { if (!o.box.hidden && !o.box.parentNode.contains(e.target)) { o.open(false); } }); }
+    function dropEsc(e) { if (e.key === "Escape") { drops.forEach(function (o) { if (!o.box.hidden) { o.open(false); o.btn.focus(); } }); } }
+    document.addEventListener("mousedown", dropOut); document.addEventListener("keydown", dropEsc);
+    App.unsubs.push(function () { document.removeEventListener("mousedown", dropOut); document.removeEventListener("keydown", dropEsc); });
+    var pd = dropper("lit-pick-papers", "논문 고르기"), dd = dropper("lit-pick-days", "모은 날짜 고르기");
     var chips = el("div", "lit-chips");
     var q = el("input", "lit-q"); q.type = "search"; q.placeholder = "문장 · 메모 검색"; q.setAttribute("aria-label", "문장 검색");
-    tools.appendChild(psel); tools.appendChild(q);
+    tools.appendChild(q);
     var acts = el("div", "lit-hl-acts lit-hl-acts-top");
     c.body.appendChild(acts);
     var msgSlot = el("div"); c.body.appendChild(msgSlot);
@@ -2441,8 +2484,8 @@
       going = { ids: items.map(function (h) { return h.id; }), was: {} };
       items.forEach(function (h) { going.was[h.id] = h.savedAt || ""; });
       var kept = mergeDup(items).length, gs = byPaper(items), ps = papersOf(items);
-      var blocks = [{ kind: "title", runs: "모은 문장 · " + PROJ[p].name },
-        { kind: "small", runs: H.todayStr() + " · " + what + " " + items.length + "개" + (kept < items.length ? " (겹치는 " + (items.length - kept) + "개는 합침)" : "") + filterText() }];
+      var blocks = [{ kind: "title", runs: PROJ[p].name + ": 모은 문장 정리" },
+        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호입니다. 저장한 날: " + H.todayStr() + filterText() }];
       function name(g) { return g.paper && (g.paper.authors || []).filter(Boolean).length ? apaInText(Object.assign({}, g.paper, { offset: 0 }), null).replace(/^\(|\)$/g, "") : g.label; }
       if (gs.length > 1) {
         gs.forEach(function (g, i) {
@@ -2451,11 +2494,17 @@
         });
         if (ps.length) { blocks.push({ kind: "toc", mark: "litref", runs: "참고문헌" }); }
         blocks.push({ kind: "newpage" });
+        /* which paper has how many sentences for which part of my paper */
+        blocks.push({ kind: "h2", runs: "한눈에 보기" }, { kind: "table", widths: [3812].concat(SECTIONS.map(function () { return 1400; })), head: ["논문"].concat(SECTIONS),
+          rows: gs.map(function (g) {
+            var left = mergeDup(g.items);
+            return [name(g)].concat(SECTIONS.map(function (sec) { var n = left.filter(function (h) { return h.section === sec; }).length; return n ? n + "개" : "—"; }));
+          }) });
       }
       /* one heading per paper, its sentences under it with (p. …) only; the full references once at the end */
       gs.forEach(function (g, i) {
         blocks.push({ kind: "h2", mark: "lit" + i, runs: name(g) });
-        if (g.paper && name(g) !== g.label) { blocks.push({ kind: "sub", runs: g.paper.title || g.paper.file || "" }); }
+        if (g.paper && name(g) !== g.label) { blocks.push({ kind: "p", runs: g.paper.title || g.paper.file || "" }); }
         blocks = blocks.concat(hlBlocks(p, g.items, { pageOnly: true }));
       });
       if (ps.length) { blocks.push({ kind: "h2", mark: "litref", runs: "참고문헌" }); ps.forEach(function (x) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); }); }
@@ -2489,11 +2538,22 @@
     }, function () { return "모은문장_" + PROJ[p].short + "_새문장_" + H.todayStr() + ".docx"; }, markSaved);
     wordNew.classList.add("lit-word-new");
     wordNew.title = "아직 Word로 저장하지 않은 문장만 받아요";
-    var word = wordButton("전체 Word로 저장", function () {
+    function picked() { return Object.keys(f.papers).length > 0 || Object.keys(f.days).length > 0 || !!f.sec || !!f.q; }
+    function shownDoc() {
       var items = filtered();
       if (!items.length) { throw new Error("저장할 문장이 없어요."); }
-      return hlDoc(items, "전체");
-    }, function () { return "모은문장_" + PROJ[p].short + "_전체_" + H.todayStr() + ".docx"; }, markSaved);
+      return hlDoc(items, picked() ? "고른 문장" : "전체");
+    }
+    /* picked days go into the file name: 모은문장_IAS_2026-12-21~2026-12-23_모은날.docx */
+    function shownName() {
+      var ds = Object.keys(f.days).sort();
+      if (ds.length) { return "모은문장_" + PROJ[p].short + "_" + ds[0] + (ds.length > 1 ? "~" + ds[ds.length - 1] : "") + "_모은날.docx"; }
+      return "모은문장_" + PROJ[p].short + (picked() ? "_고른문장_" : "_전체_") + H.todayStr() + ".docx";
+    }
+    var word = wordButton("전체 Word로 저장", shownDoc, shownName, markSaved);
+    word.classList.add("lit-word-all");
+    var wordDay = wordButton("이 날짜 문장 Word로 저장", shownDoc, shownName, markSaved);
+    wordDay.classList.add("lit-word-day");
     var savedMsg = el("p", "hint lit-saved-msg"); savedMsg.hidden = true;
     msgSlot.appendChild(savedMsg);
     acts.appendChild(wordNew);
@@ -2502,18 +2562,17 @@
 
     function filterText() {
       var bits = [];
-      if (f.paper === "@ko" || f.paper === "@en") { bits.push(f.paper === "@ko" ? "한국 논문" : "해외 논문"); }
-      else if (f.paper) { var x = paperById(p, f.paper); if (x) { bits.push(paperLabel(x)); } }
+      var ps = Object.keys(f.papers).map(function (id) { return paperById(p, id); }).filter(Boolean), ds = Object.keys(f.days).sort();
+      if (ps.length) { bits.push(ps.length > 3 ? "고른 논문 " + ps.length + "편" : ps.map(paperLabel).join(", ")); }
+      if (ds.length) { bits.push("모은 날 " + ds.join(", ")); }
       if (f.sec) { bits.push(f.sec); }
       if (f.q) { bits.push("검색 \"" + f.q + "\""); }
       return bits.length ? " · " + bits.join(" · ") : "";
     }
-    function okPaper(h) {
-      if (!f.paper) { return true; }
-      if (f.paper === "@ko" || f.paper === "@en") { var x = paperById(p, h.paperId); return !!x && sideOf(x) === f.paper.slice(1); }
-      return h.paperId === f.paper;
-    }
-    function base() { return st(p).hl.filter(function (h) { return okPaper(h) && (!f.q || (h.text + " " + (h.orig || "") + " " + (h.ko || "") + " " + (h.memo || "")).toLowerCase().indexOf(f.q.toLowerCase()) !== -1); }); }
+    function dayOf(h) { var d = new Date(h.createdAt || ""); return isNaN(d) ? "" : H.dateKey(d); }
+    function okPaper(h) { return !Object.keys(f.papers).length || !!f.papers[h.paperId]; }
+    function okDay(h) { return !Object.keys(f.days).length || !!f.days[dayOf(h)]; }
+    function base() { return st(p).hl.filter(function (h) { return okPaper(h) && okDay(h) && (!f.q || (h.text + " " + (h.orig || "") + " " + (h.ko || "") + " " + (h.memo || "")).toLowerCase().indexOf(f.q.toLowerCase()) !== -1); }); }
     function filtered() { return base().filter(function (h) { return !f.sec || h.section === f.sec; }); }
     function papersOf(items) {
       var seen = {};
@@ -2546,6 +2605,9 @@
       var items = filtered();
       wordNew._label = "새 문장만 Word로 저장 (" + fresh().length + ")";
       if (!wordNew.disabled) { wordNew.textContent = wordNew._label; }
+      word._label = (picked() ? "고른 문장 Word로 저장 (" : "전체 Word로 저장 (") + items.length + ")";
+      if (!word.disabled) { word.textContent = word._label; }
+      drawDays();
       var anySaved = st(p).hl.some(function (h) { return h.savedAt; });
       if (!items.length) {
         list.appendChild(ui.empty(st(p).hl.length ? "조건에 맞는 문장이 없어요." : "아직 모은 문장이 없어요. [한국 논문 분석] · [해외 논문 분석] 탭의 PDF에서 글을 드래그해 보세요."));
@@ -2578,19 +2640,84 @@
       }
     }
     function drawPapers() {
-      clear(psel);
-      var o = el("option", "", "모든 논문 (한국 + 해외)"); o.value = ""; psel.appendChild(o);
+      Object.keys(f.papers).forEach(function (id) { if (!paperById(p, id)) { delete f.papers[id]; } });
+      var ids = Object.keys(f.papers), one = ids.length === 1 ? paperById(p, ids[0]) : null;
+      pd.btn.textContent = (one ? paperLabel(one) : ids.length ? "논문 " + ids.length + "편 고름" : "모든 논문 (한국 + 해외)") + " ▾";
+      pd.btn.classList.toggle("picked", ids.length > 0);
+      clear(pd.box);
+      function line(cls, text, checked, some, fn) {
+        var l = el("label", "lit-pick-row " + cls), i = el("input"); i.type = "checkbox"; i.checked = checked; i.indeterminate = some;
+        i.addEventListener("change", function () { fn(i.checked); drawPapers(); draw(); });
+        l.appendChild(i); l.appendChild(el("span", "", text)); pd.box.appendChild(l);
+        return l;
+      }
       [["ko", "한국 논문"], ["en", "해외 논문"]].forEach(function (g) {
         var xs = st(p).papers.filter(function (x) { return sideOf(x) === g[0]; });
-        var og = el("optgroup"); og.label = g[1];
-        var all = el("option", "", g[1] + " 전체 (" + xs.length + "편)"); all.value = "@" + g[0]; og.appendChild(all);
-        xs.forEach(function (x) { var o2 = el("option", "", paperLabel(x)); o2.value = x.id; og.appendChild(o2); });
-        psel.appendChild(og);
+        if (!xs.length) { return; }
+        var on = xs.filter(function (x) { return f.papers[x.id]; }).length;
+        line("lit-pick-all", g[1] + " 전체 (" + xs.length + "편)", on === xs.length, on > 0 && on < xs.length, function (v) { xs.forEach(function (x) { if (v) { f.papers[x.id] = 1; } else { delete f.papers[x.id]; } }); }).setAttribute("data-side", g[0]);
+        xs.forEach(function (x) {
+          var n = st(p).hl.filter(function (h) { return h.paperId === x.id; }).length;
+          var l = line("", paperLabel(x), !!f.papers[x.id], false, function (v) { if (v) { f.papers[x.id] = 1; } else { delete f.papers[x.id]; } });
+          l.setAttribute("data-paper", x.id); l.appendChild(el("span", "chip-n", String(n)));
+        });
       });
-      if (f.paper && f.paper.charAt(0) !== "@" && !paperById(p, f.paper)) { f.paper = ""; }
-      psel.value = f.paper;
+      if (!st(p).papers.length) { pd.box.appendChild(el("p", "hint", "아직 논문이 없어요.")); }
+      var clr = el("button", "tool-btn", "모든 논문 보기"); clr.type = "button"; clr.disabled = !ids.length;
+      clr.addEventListener("click", function () { f.papers = {}; drawPapers(); draw(); });
+      pd.box.appendChild(clr);
     }
-    psel.addEventListener("change", function () { f.paper = psel.value; draw(); });
+    /* small calendar: days with 모은 문장 show how many; press a day to pick it (several are fine), press again to let go */
+    var calMonth = null;
+    function drawDays() {
+      var ds = Object.keys(f.days).sort();
+      dd.btn.textContent = "모은 날짜" + (ds.length ? ": " + ds[0] + (ds.length > 1 ? " 외 " + (ds.length - 1) + "일" : "") : "") + " ▾";
+      dd.btn.classList.toggle("picked", ds.length > 0);
+      if (!calMonth) { calMonth = new Date(); calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1); }
+      /* counts follow the picked papers, so the calendar shows only days that have something to save */
+      var cnt = {};
+      st(p).hl.forEach(function (h) { if (okPaper(h)) { var k = dayOf(h); if (k) { cnt[k] = (cnt[k] || 0) + 1; } } });
+      /* redrawing must not drop the keyboard focus */
+      var foc = dd.box.contains(document.activeElement) ? document.activeElement.getAttribute("data-k") : null;
+      clear(dd.box);
+      var y = calMonth.getFullYear(), m = calMonth.getMonth();
+      var hd = el("div", "lit-cal-head");
+      [[-1, "‹", "이전 달"], [1, "›", "다음 달"]].forEach(function (a) {
+        var b = el("button", "tool-btn", a[1]); b.type = "button"; b.setAttribute("aria-label", a[2]); b.setAttribute("data-k", "m" + a[0]);
+        b.addEventListener("click", function () { calMonth = new Date(y, m + a[0], 1); drawDays(); });
+        hd.appendChild(b);
+        if (a[0] < 0) { hd.appendChild(el("strong", "lit-cal-title", y + "년 " + (m + 1) + "월")); }
+      });
+      dd.box.appendChild(hd);
+      var grid = el("div", "lit-cal-grid");
+      ["일", "월", "화", "수", "목", "금", "토"].forEach(function (d) { grid.appendChild(el("span", "lit-cal-dow", d)); });
+      for (var i = 0; i < new Date(y, m, 1).getDay(); i++) { grid.appendChild(el("span")); }
+      for (var d0 = 1; d0 <= new Date(y, m + 1, 0).getDate(); d0++) {
+        (function (d) {
+          var k = H.dateKey(new Date(y, m, d)), n = cnt[k] || 0, on = !!f.days[k];
+          var b = el("button", "lit-cal-day" + (on ? " sel" : "") + (n ? " has" : "") + (k === H.todayStr() ? " today" : "")); b.type = "button";
+          b.setAttribute("data-day", k); b.setAttribute("data-k", k); b.setAttribute("aria-pressed", on ? "true" : "false");
+          b.setAttribute("aria-label", (m + 1) + "월 " + d + "일, 모은 문장 " + n + "개"); b.disabled = !n && !on;
+          b.appendChild(el("span", "", String(d))); b.appendChild(el("small", "", n ? String(n) : ""));
+          b.addEventListener("click", function () { if (f.days[k]) { delete f.days[k]; } else { f.days[k] = 1; } draw(); });
+          grid.appendChild(b);
+        })(d0);
+      }
+      dd.box.appendChild(grid);
+      var ft = el("div", "lit-cal-foot"), all = el("button", "tool-btn", "모든 날짜"); all.type = "button"; all.disabled = !ds.length; all.setAttribute("data-k", "all");
+      all.addEventListener("click", function () { f.days = {}; draw(); });
+      wordDay._label = ds.length ? "Word로 저장 (" + filtered().length + ")" : "날짜를 고르세요";
+      if (!/만드는 중/.test(wordDay.textContent)) { wordDay.textContent = wordDay._label; wordDay.disabled = !ds.length || !filtered().length; }
+      ft.appendChild(all); ft.appendChild(wordDay);
+      dd.box.appendChild(ft);
+      if (foc) { var fb = dd.box.querySelector("[data-k='" + foc + "']"); if (fb && !fb.disabled) { fb.focus(); } }
+    }
+    /* open on the month of the latest sentence (or of the picked day) */
+    dd.onOpen = function () {
+      var ks = Object.keys(f.days).concat(Object.keys(f.days).length ? [] : st(p).hl.filter(okPaper).map(dayOf)).filter(Boolean).sort();
+      if (ks.length) { var d = H.parseKey(ks[ks.length - 1]); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); }
+      drawDays();
+    };
     q.addEventListener("input", function () { f.q = q.value.trim(); draw(); });
     copyBtn.addEventListener("click", function () { H.copyText(papersOf(filtered()).map(apaRef).join("\n"), copyBtn); });
     jsonBtn.addEventListener("click", function () {
@@ -2601,7 +2728,7 @@
       saveBlob(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }), "모은문장_" + PROJ[p].short + "_" + H.todayStr() + ".json");
     });
     App.watchDoc(R(p).list, function (d) { st(p).papers = d && d.papers ? d.papers : []; drawPapers(); draw(); });
-    App.watchDoc(R(p).hl, function (d) { st(p).hl = d && d.items ? d.items : []; draw(); orderSoon(); });
+    App.watchDoc(R(p).hl, function (d) { st(p).hl = d && d.items ? d.items : []; drawPapers(); draw(); orderSoon(); });
     /* find the places a moment later, once both lists have arrived */
     var orderT = null;
     function orderSoon() { clearTimeout(orderT); orderT = setTimeout(function () { placeAll(p, function () { if (document.body.contains(list)) { draw(); } }); }, 300); }

@@ -1581,3 +1581,30 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-tr-row.lit-tr-fig { margin: 4px 0 8px 22px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.8rem; line-height: 1.6; color: var(--ink-soft); }
 .lit-tr-row.lit-tr-fig::before { content: attr(data-label); font-size: 0.68rem; color: var(--accent-2-strong); }
 .lit-full-tr .lit-tr-row.lit-tr-fig { font-size: 0.88rem; }
+/* 모은 문장 · 논문 여러 편 고르기, 날짜 캘린더 */
+.lit-drop-wrap { position: relative; }
+.lit-drop-btn { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 34px; padding: 4px 14px; }
+.lit-drop-btn.picked { color: var(--accent-2-strong); border-color: var(--accent-2); }
+.lit-drop-box { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; padding: 12px; background: var(--surface); border: 1px solid var(--ink-soft); border-radius: 8px; box-shadow: 0 6px 18px rgba(var(--shadow-rgb), 0.2); }
+.lit-drop-box[hidden] { display: none; }
+.lit-pick-papers .lit-drop-box { width: min(420px, calc(100vw - 48px)); max-height: 380px; overflow-y: auto; }
+.lit-pick-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 4px 5px 20px; font-size: 0.86rem; line-height: 1.45; cursor: pointer; }
+.lit-pick-row > span:nth-child(2) { flex: 1; min-width: 0; }
+.lit-pick-row input { flex-shrink: 0; width: 15px; height: 15px; margin-top: 3px; }
+.lit-pick-row.lit-pick-all { padding-left: 4px; font-weight: 700; }
+.lit-pick-papers .lit-drop-box > .tool-btn { margin-top: 8px; }
+.lit-pick-days .lit-drop-box { width: 288px; }
+.lit-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.lit-cal-title { font-size: 0.92rem; }
+.lit-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.lit-cal-dow { font-size: 0.7rem; color: var(--ink-soft); padding-bottom: 2px; }
+.lit-cal-day { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 0.82rem; line-height: 1.15; cursor: pointer; }
+.lit-cal-day small { font-size: 0.62rem; min-height: 0.75em; color: var(--accent-2-strong); }
+.lit-cal-day:disabled { color: var(--ink-soft); opacity: 0.45; cursor: default; }
+.lit-cal-day.has { font-weight: 700; }
+.lit-cal-day.has:hover { border-color: var(--accent-2); }
+.lit-cal-day.today { border-color: var(--line); }
+.lit-cal-day.sel, .lit-cal-day.sel small { background: var(--ink); color: var(--bg); }
+.lit-cal-foot .tool-btn { white-space: nowrap; }
+.lit-cal-foot { display: flex; justify-content: space-between; gap: 6px; margin-top: 10px; }
+@media (max-width: 560px) { .lit-hl-tools { position: relative; } .lit-hl-tools .lit-drop-wrap { position: static; } .lit-pick-days .lit-drop-box { width: min(288px, 100%); } .lit-pick-papers .lit-drop-box { width: 100%; } .lit-hl-tools .lit-drop-btn { max-width: calc(100vw - 48px); } }
