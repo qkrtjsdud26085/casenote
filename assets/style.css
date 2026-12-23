@@ -1577,3 +1577,7 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-hl-new { display: inline-block; margin: 0 6px 2px 0; padding: 0 7px; font-size: 0.68rem; color: var(--accent-2-strong); border: 1px solid var(--accent-2); border-radius: 999px; }
 .lit-saved-msg { margin: 0 0 12px; }
 .lit-saved-msg[hidden] { display: none; }
+/* 번역 · 그림과 표에 딸린 글은 본문과 구분 */
+.lit-tr-row.lit-tr-fig { margin: 4px 0 8px 22px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.8rem; line-height: 1.6; color: var(--ink-soft); }
+.lit-tr-row.lit-tr-fig::before { content: attr(data-label); font-size: 0.68rem; color: var(--accent-2-strong); }
+.lit-full-tr .lit-tr-row.lit-tr-fig { font-size: 0.88rem; }

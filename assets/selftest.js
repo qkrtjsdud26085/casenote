@@ -1248,6 +1248,11 @@
           await sleep(150);
           ok("lit translation row → paragraph", $("#view .lit-pg-in").value === "2" && !!$("#view .lit-page[data-page='2'] .textLayer span.lit-flash") && trp.scrollTop === trTop && $$("#view .lit-tr-row")[1].classList.contains("cur"), $("#view .lit-pg-in").value + " / tr " + trTop + "→" + trp.scrollTop);
           trp.style.height = "";
+          /* a paragraph running over two pages, then a table's text set apart from the body */
+          await App.setDoc(L.refs("ias").paper(litId), { translation: [{ page: 1, pageTo: 2, en: "Indirect aggression page 1 Indirect aggression page 2", ko: "두 쪽에 걸친 문단" }, { page: 1, kind: "fig", en: "Table 1. Items.", ko: "표 1. 문항." }, { page: 2, en: "Table 1 shows the items.", ko: "표 1은 문항을 보여 준다." }, { page: 3, en: "Note. Old file.", ko: "주. 예전 파일." }] }); await sleep(200);
+          ok("lit translation figure text apart", $$("#view .lit-tr-row").map(function (r) { return r.classList.contains("lit-tr-fig") ? 1 : 0; }).join("") === "0101");
+          ok("lit translation paragraph over two pages", $("#view .lit-pg-in").value === "2" && $$("#view .lit-tr-row").map(function (r) { return r.classList.contains("cur") ? 1 : 0; }).join("") === "1010" && !!L.pairFor([{ page: 1, pageTo: 2, en: "First part. Second part here.", ko: "앞. 뒤 부분." }], { page: 2, text: "Second part here." }, "en"), $("#view .lit-pg-in").value);
+          await App.setDoc(L.refs("ias").paper(litId), { translation: [{ page: 1, en: "Items were grouped.", ko: "문항은 묶였다." }, { page: 2, en: "Indirect aggression page 2", ko: "간접 공격 2쪽" }] }); await sleep(100);
           /* 그림 · 표 캡처: drag a box on page 1 → save to 방법 */
           $("#view .lit-cap-btn").click(); await sleep(30);
           ok("lit capture mode", $("#view .lit-pdf-pane").classList.contains("lit-capturing") && $("#view .lit-cap-btn").getAttribute("aria-pressed") === "true");
@@ -1308,6 +1313,20 @@
             var hAll = (window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [], hJoined = hAll[hAll.length - 1];
             ok("lit carry saves one sentence", hAll.length === nBefore + 1 && /page 1.*page 2/.test(hJoined.text) && hJoined.page === 1 && hJoined.section === "논의" && $("#view .lit-pdf-pane .lit-carry").hidden, JSON.stringify(hJoined));
             await sleep(100);
+            /* marked lower part first, upper part later → still listed top to bottom, here and in 모은 문장 · Word */
+            await L.addHighlight("ias", { paperId: litId, text: "aggression page 1", page: 1, section: "기타" });
+            await L.addHighlight("ias", { paperId: litId, text: "Indirect aggression", page: 1, section: "기타" });
+            for (var ow = 0; ow < 30; ow++) { await sleep(50); if (/^Indirect/.test((L.inOrder("ias", hOrd())[0] || {}).text || "")) { break; } }
+            function hOrd() { return ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || []).filter(function (x) { return x.section === "기타" && x.page === 1 && x.paperId === litId && /^(aggression page 1|Indirect aggression)$/.test(x.text); }); }
+            var ordSide = $("#view .lit-side-pane").textContent;
+            ok("lit sentences in paper order", L.inOrder("ias", hOrd()).map(function (x) { return x.text; }).join("|") === "Indirect aggression|aggression page 1" && hOrd()[0].text === "aggression page 1" && ordSide.lastIndexOf("Indirect aggression") < ordSide.lastIndexOf("aggression page 1"), JSON.stringify(L.inOrder("ias", hOrd())));
+            var trOnlyRef = L.refs("ias").paper(litId), trBefore = (await trOnlyRef.get()).data();
+            await L.importJson("ias", { type: "hds-lit", paper: { id: litId }, translation: [{ page: 1, en: "Only translation.", ko: "번역만." }] }, { keepCur: true, since: 1 });
+            var trAfter = (await trOnlyRef.get()).data();
+            ok("lit translation-only file keeps summary", trAfter.translation.length === 1 && trAfter.translation[0].ko === "번역만." && JSON.stringify(trAfter.summary) === JSON.stringify(trBefore.summary) && trAfter.updatedAt === trBefore.updatedAt);
+            await trOnlyRef.set({ translation: trBefore.translation || [] }, { merge: true });
+            var cutT = { page: 1, pageTo: 3, cut: { ko: 7 }, ko: "앞쪽 문장. 뒤쪽 문장이다." };
+            ok("lit joined paragraph page", L.trPage(cutT, "뒤쪽 문장이다.", "ko") === 3 && L.trPage(cutT, "앞쪽 문장.", "ko") === 1 && L.trPage({ page: 2, ko: "가나다라" }, "가나다라", "ko") === 2);
             ok("lit carry marks next page", !!$("#view .lit-page[data-page='2'] .textLayer mark.lit-mark"));
           }
         }

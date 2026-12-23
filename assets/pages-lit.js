@@ -384,6 +384,20 @@
     rs = rs.filter(function (r) { return r[1] - r[0] >= Math.min(30, nd.length) || r[1] - r[0] >= nd.length / 2; });
     return rs.length ? rs : null;
   }
+  /* translation rows: pageTo = the paragraph runs on to that PDF page; kind "fig" = text of a figure / table (caption, note), not body.
+     Older files have no kind, so it is read from how the English starts ("Table 3. …", but not "Table 3 shows …") */
+  function trOnPage(t, n) { return !!t.page && n >= t.page && n <= (t.pageTo || t.page); }
+  /* cut = { en, ko }: where (characters) the part on page pageTo starts → a sentence picked there is cited with that page */
+  function trPage(t, text, from) {
+    if (!t.pageTo || !t.cut || !t.cut[from]) { return t.page || null; }
+    var rs = findKey(keyOf(t[from]), keyOf(text));
+    return rs && rs[0][0] >= keyOf(String(t[from]).slice(0, t.cut[from])).length ? t.pageTo : t.page;
+  }
+  function trIsFig(t) {
+    if (t.kind) { return t.kind === "fig"; }
+    var e = String(t.en || "");
+    return /^((Figure|Fig\.|Table)\s*\d|Notes?\.)/i.test(e) && !/^(Figure|Table)\s*\d+[a-z]?\s+(shows|displays|lists|summarizes|presents)\b/.test(e);
+  }
   function sentences(s) {
     return String(s || "").replace(/([.?!])(["”’)]?)\s+(?=[A-Z“"(가-힣])/g, "$1$2\u0001").split("\u0001").map(function (x) { return x.trim(); }).filter(Boolean);
   }
@@ -393,7 +407,7 @@
   function pairFor(tr, h, src, row) {
     if (!tr || !tr.length || !h || !h.text) { return null; }
     var from = src === "ko" ? "ko" : "en", to = from === "en" ? "ko" : "en", nd = keyOf(h.text);
-    var cands = row !== undefined && row !== null ? [row] : tr.map(function (t, i) { return i; }).filter(function (i) { return !h.page || !tr[i].page || tr[i].page === h.page || tr[i].page === h.page + 1; });
+    var cands = row !== undefined && row !== null ? [row] : tr.map(function (t, i) { return i; }).filter(function (i) { return !h.page || !tr[i].page || trOnPage(tr[i], h.page) || tr[i].page === h.page + 1; });
     var best = null;
     cands.forEach(function (i) {
       var t = tr[i]; if (!t || !t[from] || !t[to]) { return; }
@@ -504,6 +518,97 @@
     return out.title ? out : null;
   }
 
+  /* ---------- 논문 순서: 모은 문장 in the order they stand in the paper, not the order I marked them ----------
+     The place on the page is read from the PDF's text and remembered in this browser (hds_lit_at_<p> = { id: 0~1, 1~2 = next page }).
+     A sentence whose place isn't known yet goes after the known ones of its page, oldest first. */
+  var AT = {}, AT_TRIED = {};
+  function atOf(p) { if (!AT[p]) { try { AT[p] = JSON.parse(H.safeGet("hds_lit_at_" + p) || "{}") || {}; } catch (e) { AT[p] = {}; } } return AT[p]; }
+  function inOrder(p, items) {
+    var at = atOf(p);
+    function place(h) { return (h.page || 0) + (typeof at[h.id] === "number" ? at[h.id] : 0.9999); }
+    return items.slice().sort(function (a, b) { return place(a) - place(b) || String(a.createdAt || "").localeCompare(String(b.createdAt || "")); });
+  }
+  function pageKey(doc, n) {
+    var c = doc._litKeys || (doc._litKeys = {});
+    if (!c[n]) {
+      c[n] = doc.getPage(n).then(function (page) {
+        return page.getTextContent().then(function (tc) {
+          var vp = page.getViewport({ scale: 1 }), key = "", its = [];
+          tc.items.forEach(function (it) {
+            var k = keyOf(it.str); if (!k) { return; }
+            var pt = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+            its.push({ s: key.length, x: pt[0] / vp.width, y: pt[1] / vp.height }); key += k;
+          });
+          return { key: key, its: its };
+        });
+      });
+    }
+    return c[n];
+  }
+  function atText(key, nds) {
+    var best = null;
+    nds.forEach(function (nd) {
+      if (best !== null) { return; }
+      var rs = findKey(key, nd), i = rs ? rs[0][0] : nd.length >= 24 ? key.indexOf(nd.slice(0, 24)) : -1;
+      if (i !== -1) { best = i; }
+    });
+    return best;
+  }
+  /* a figure stands where its own text starts; without text, where the next line below it starts */
+  function atBox(its, b, len) {
+    var inn = its.filter(function (t) { return t.x >= b[0] - 0.01 && t.x <= b[0] + b[2] && t.y >= b[1] && t.y <= b[1] + b[3] + 0.01; });
+    if (inn.length) { return Math.min.apply(null, inn.map(function (t) { return t.s; })); }
+    var below = its.filter(function (t) { return t.x >= b[0] - 0.05 && t.x <= b[0] + b[2] && t.y > b[1] + b[3]; }).sort(function (a, c) { return a.y - c.y; });
+    return below.length ? below[0].s : len;
+  }
+  /* find the place of this paper's sentences that don't have one yet → true when something new was found */
+  function placeHl(p, paperId, doc) {
+    var at = atOf(p), found = 0;
+    var todo = st(p).hl.filter(function (h) { return h.paperId === paperId && h.page && at[h.id] === undefined && !AT_TRIED[h.id] && (!h.fig || h.box); });
+    return todo.reduce(function (acc, h) {
+      return acc.then(function () {
+        AT_TRIED[h.id] = 1;
+        if (h.page > doc.numPages) { return; }
+        return pageKey(doc, h.page).then(function (pk) {
+          var len = pk.key.length || 1;
+          if (h.fig) { at[h.id] = atBox(pk.its, h.box, len) / len * 0.999; found++; return; }
+          var nds = needlesOf(h); if (h.orig) { nds.push(keyOf(h.orig)); }
+          nds = nds.filter(function (k) { return k.length >= 4; });
+          var i = atText(pk.key, nds);
+          if (i !== null) { at[h.id] = i / len * 0.999; found++; return; }
+          if (h.page >= doc.numPages) { return; }
+          return pageKey(doc, h.page + 1).then(function (pk2) {
+            var i2 = atText(pk2.key, nds);
+            if (i2 !== null) { at[h.id] = 1 + i2 / (pk2.key.length || 1) * 0.999; found++; }
+          });
+        });
+      }).catch(function (e) { console.warn("lit order", e && e.message); });
+    }, Promise.resolve()).then(function () {
+      if (found) { H.safeSet("hds_lit_at_" + p, JSON.stringify(at)); }
+      return found > 0;
+    });
+  }
+  /* 모은 문장 tab: no PDF is open there, so read the remembered copy (or the connected folder) of papers with unplaced sentences */
+  function placeAll(p, onFound) {
+    var at = atOf(p), ids = {};
+    st(p).hl.forEach(function (h) { if (h.page && at[h.id] === undefined && !AT_TRIED[h.id] && (!h.fig || h.box)) { ids[h.paperId] = 1; } });
+    return Object.keys(ids).reduce(function (acc, id) {
+      return acc.then(function () {
+        var paper = paperById(p, id); if (!paper) { return; }
+        return recallPdf(p, id).then(function (rec) {
+          if (rec && rec.bytes) { return rec.bytes; }
+          if (!CAN_FOLDER || !paper.file) { return null; }
+          return fileFromDir(p, paper.file, false).then(function (r) { return r.state === "found" ? r.file.arrayBuffer() : null; });
+        }).then(function (bytes) {
+          if (!bytes) { return; }
+          return openDoc(bytes).then(function (doc) {
+            return placeHl(p, id, doc).then(function (ok) { if (doc.destroy) { doc.destroy(); } if (ok) { onFound(); } });
+          });
+        }).catch(function (e) { console.warn("lit order", e && e.message); });
+      });
+    }, Promise.resolve());
+  }
+
   /* ---------- saving ---------- */
   function savePapers(p, papers) { return App.setDoc(R(p).list, { papers: papers }); }
   function addHighlight(p, h) {
@@ -513,7 +618,7 @@
     };
     if (h.ko) { item.ko = norm(h.ko); }
     if (h.pair && (item.orig || item.ko)) { item.pair = true; }
-    if (h.figId) { item.fig = true; item.figId = h.figId; item.w = h.w || 0; item.h = h.h || 0; }
+    if (h.figId) { item.fig = true; item.figId = h.figId; item.w = h.w || 0; item.h = h.h || 0; if (h.box) { item.box = h.box; } }
     return R(p).hl.get().then(function (snap) {
       var items = snap.exists && snap.data().items ? snap.data().items : [];
       return App.setDoc(R(p).hl, { items: items.concat([item]) });
@@ -569,7 +674,7 @@
     var id = H.uid();
     FIG[id] = { img: fig.img, w: fig.w, h: fig.h };
     return App.setDoc(figRef(p, id), { img: fig.img, w: fig.w, h: fig.h, paperId: ctx.paperId, page: ctx.page || null })
-      .then(function () { return addHighlight(p, { paperId: ctx.paperId, page: ctx.page, section: ctx.section, text: ctx.caption || "그림 · 표", memo: "", figId: id, w: fig.w, h: fig.h }); });
+      .then(function () { return addHighlight(p, { paperId: ctx.paperId, page: ctx.page, section: ctx.section, text: ctx.caption || "그림 · 표", memo: "", figId: id, w: fig.w, h: fig.h, box: fig.box }); });
   }
   function updateHighlights(p, fn) {
     return R(p).hl.get().then(function (snap) {
@@ -602,8 +707,9 @@
         if (src.summary) { body.summary = src.summary; }
         if (Array.isArray(src.translation)) { body.translation = src.translation; }
         if (Object.keys(body).length) {
-          var ref = R(p).paper(id), put = function () { return ref.set(Object.assign(body, { updatedAt: new Date().toISOString() }), { merge: true }); };
-          writes.push(hit && opts.since ? ref.get().then(function (snap) {
+          var ref = R(p).paper(id), put = function () { return ref.set(Object.assign(body, body.summary ? { updatedAt: new Date().toISOString() } : {}), { merge: true }); };
+          /* a file with only a translation can't undo a summary I edited on the site, so it is always read */
+          writes.push(hit && opts.since && body.summary ? ref.get().then(function (snap) {
             var at = snap.exists && Date.parse(snap.data().updatedAt || "");
             return at && at > opts.since ? null : put();
           }) : put());
@@ -755,7 +861,7 @@
       var xs = items.filter(function (h) { return h.section === sec; });
       if (!xs.length) { return; }
       out.push({ kind: "h3", runs: sec });
-      xs.sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
+      xs = inOrder(p, xs);
       xs.forEach(function (h) {
         var paper = paperById(p, h.paperId);
         if (h.fig) {
@@ -1556,9 +1662,14 @@
         far.setAttribute("data-done", "");
       }
     }
+    function placeNow() {
+      var d = SL.pdf; if (!d || !opts.onPlaced) { return; }
+      placeHl(p, d.paperId, d.doc).then(function (ok) { if (ok && document.body.contains(pane)) { opts.onPlaced(); } });
+    }
     function layout() {
       if (capPop || capBox) { capClear(); }
       var d = SL.pdf; if (!d) { return; }
+      placeNow();
       var seq = ++renderSeq;
       if (observer) { observer.disconnect(); observer = null; }
       /* re-layout of the same PDF (zoom · 크게 보기) keeps the spot I'm reading */
@@ -1666,6 +1777,7 @@
       if (w < 12 || h < 12 || !cv) { capClear(); return; }
       capFig = cropCanvas(cv, pg.offsetWidth, x, y, w, h);
       capFig.page = Number(pg.getAttribute("data-page"));
+      capFig.box = [x / pg.offsetWidth, y / pg.offsetHeight, w / pg.offsetWidth, h / pg.offsetHeight].map(function (v) { return Math.round(v * 1000) / 1000; });
       capPop = capMenu();
       pane.appendChild(capPop);
       var pr = pane.getBoundingClientRect(), br = capBox.getBoundingClientRect();
@@ -1739,7 +1851,7 @@
           });
         }).catch(function (e) { info.textContent = ""; console.warn("pdf recall", e && e.message); });
       },
-      remark: function () { Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), markPage); },
+      remark: function () { Array.prototype.forEach.call(pages.querySelectorAll(".lit-page"), markPage); placeNow(); },
       go: function (n) { return goPage(n); },
       goText: function (n, text) { return goText(n, text); },
       page: function () { return SL.pdf ? curPage : 0; },
@@ -2006,7 +2118,7 @@
     var status = el("p", "hint lit-status");
     left.body.appendChild(status);
     var right = ui.card(split, { tab: "Highlights", tone: "t-2", title: "모은 문장" });
-    viewer = pdfViewer(left.body, p, { side: "ko", openFile: ctl.openFile, connect: ctl.connect,
+    viewer = pdfViewer(left.body, p, { side: "ko", openFile: ctl.openFile, connect: ctl.connect, onPlaced: function () { if (side) { side.draw(); } },
       translation: function (id) { var c0 = bar && bar.current(), d0 = sum && sum.data(); return c0 && c0.id === id && d0 ? d0.translation : null; } });
     side = hlSide(right.body, p, function (h) { var d0 = slot(p, "ko").pdf; if (d0 && d0.paperId === h.paperId) { viewer.goText(h.page, h.ko ? (h.raw || h.text) : (h.orig || h.raw || h.text)); } else { status.textContent = "이 논문의 PDF를 열면 인용을 눌러 그 쪽으로 갈 수 있어요."; } });
 
@@ -2100,7 +2212,7 @@
         b.addEventListener("click", function () { sec = s; draw(); });
         chips.appendChild(b);
       });
-      var xs = all.filter(function (h) { return !sec || h.section === sec; }).sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
+      var xs = inOrder(p, all.filter(function (h) { return !sec || h.section === sec; }));
       if (!xs.length) {
         pane.appendChild(ui.empty(all.length ? "이 묶음에는 아직 문장이 없어요." : "PDF에서 글을 드래그해 [서론 · 방법 · 논의 · 기타]를 누르면 여기에 모여요."));
         return;
@@ -2134,7 +2246,7 @@
       tr.forEach(function (t) {
         if (t.page && t.page !== lastPage) { blocks.push({ kind: "h3", runs: "PDF " + t.page + "쪽" }); lastPage = t.page; }
         if (t.en) { blocks.push({ kind: "small", runs: t.en }); }
-        if (t.ko) { blocks.push({ kind: "p", runs: t.ko }); }
+        if (t.ko) { blocks.push(trIsFig(t) ? { kind: "small", runs: "[그림 · 표] " + t.ko } : { kind: "p", runs: t.ko }); }
       });
       return blocks;
     }, function () { return "번역_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
@@ -2201,12 +2313,13 @@
     }, function (h, joined) {
       /* 번역문 → keep the matching English sentence; English line → keep the matching Korean sentence */
       var tr = data && data.translation;
+      if (tr && !joined && tr[h.row]) { h.page = trPage(tr[h.row], h.text, h.src); }
       var r = tr && pairFor(tr, h, h.src, joined ? null : h.row);
       if (!r) { return h.src === "ko" ? { orig: (tr && tr[h.row] || {}).en || "" } : null; }
       return h.src === "ko" ? { orig: r.text, pair: r.aligned } : { ko: r.text, pair: r.aligned };
     });
     viewer = pdfViewer(left.body, p, {
-      side: "en", openFile: ctl.openFile, connect: ctl.connect,
+      side: "en", openFile: ctl.openFile, connect: ctl.connect, onPlaced: function () { if (side) { side.draw(); } },
       translation: function (id) { return cur && cur.id === id && data ? data.translation : null; },
       onPage: function (n) { if (n !== pdfPage) { pdfPage = n; syncPage(false); } }
     });
@@ -2246,6 +2359,8 @@
         }
         var row = el("div", "lit-tr-row"); row.setAttribute("data-i", i);
         if (t.page) { row.setAttribute("data-page", t.page); }
+        /* text of a figure or table: set apart from the body so it isn't read as the next paragraph */
+        if (trIsFig(t)) { row.classList.add("lit-tr-fig"); row.setAttribute("data-label", "그림 · 표"); }
         row.appendChild(el("div", "lit-tr-ko", t.ko || ""));
         row.appendChild(el("div", "lit-tr-en", t.en || ""));
         row.addEventListener("click", function () {
@@ -2270,14 +2385,14 @@
       Array.prototype.forEach.call(list.querySelectorAll(".lit-tr-row"), function (row) {
         var t = tr[Number(row.getAttribute("data-i"))] || {};
         var nds = [];
-        mine.forEach(function (h) { if (!h.page || !t.page || h.page === t.page || h.page === t.page - 1) { nds = nds.concat(needlesOf(h)); } });
+        mine.forEach(function (h) { if (!h.page || !t.page || trOnPage(t, h.page) || h.page === t.page - 1) { nds = nds.concat(needlesOf(h)); } });
         Array.prototype.forEach.call(row.children, function (cell) { markText(cell, nds); });
       });
     }
     /* mark the rows of the PDF page I'm on; when 따라가기 is on, scroll the translation to that page */
     function markCur() {
       var n = slot(p, "en").pdf && cur && slot(p, "en").pdf.paperId === cur.id ? pdfPage : 0;
-      Array.prototype.forEach.call(list.querySelectorAll(".lit-tr-row"), function (r) { r.classList.toggle("cur", !!n && Number(r.getAttribute("data-page")) === n); });
+      Array.prototype.forEach.call(list.querySelectorAll(".lit-tr-row"), function (r) { r.classList.toggle("cur", !!n && trOnPage(data.translation[Number(r.getAttribute("data-i"))] || {}, n)); });
       return n;
     }
     function syncPage(scroll) {
@@ -2449,7 +2564,7 @@
         hd.appendChild(el("span", "count lit-hl-pn", g.items.length + "개"));
         card.appendChild(hd);
         SECTIONS.forEach(function (sec) {
-          var xs = g.items.filter(function (h) { return h.section === sec; }).sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
+          var xs = inOrder(p, g.items.filter(function (h) { return h.section === sec; }));
           if (!xs.length) { return; }
           card.appendChild(el("h3", "lit-h", sec + " · " + xs.length));
           xs.forEach(function (h) { card.appendChild(hlItem(p, h, { pageOnly: true, isNew: anySaved && !h.savedAt })); });
@@ -2482,11 +2597,14 @@
       var items = filtered();
       var obj = { type: "hds-lit-highlights", version: 1, project: p, exportedAt: new Date().toISOString(),
         papers: papersOf(items).map(function (x) { return Object.assign({}, x, { apa: apaRef(x) }); }),
-        highlights: items.map(function (h) { return Object.assign({}, h, { cite: apaInText(paperById(p, h.paperId), h.page) }); }) };
+        highlights: byPaper(items).reduce(function (a, g) { return a.concat(inOrder(p, g.items)); }, []).map(function (h) { return Object.assign({}, h, { cite: apaInText(paperById(p, h.paperId), h.page) }); }) };
       saveBlob(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }), "모은문장_" + PROJ[p].short + "_" + H.todayStr() + ".json");
     });
     App.watchDoc(R(p).list, function (d) { st(p).papers = d && d.papers ? d.papers : []; drawPapers(); draw(); });
-    App.watchDoc(R(p).hl, function (d) { st(p).hl = d && d.items ? d.items : []; draw(); });
+    App.watchDoc(R(p).hl, function (d) { st(p).hl = d && d.items ? d.items : []; draw(); orderSoon(); });
+    /* find the places a moment later, once both lists have arrived */
+    var orderT = null;
+    function orderSoon() { clearTimeout(orderT); orderT = setTimeout(function () { placeAll(p, function () { if (document.body.contains(list)) { draw(); } }); }, 300); }
   }
 
   /* ---------- pages ---------- */
@@ -2497,6 +2615,6 @@
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
-  App.lit = { findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
+  App.lit = { findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson, inOrder: inOrder, trPage: trPage,
     addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { slot(p, "ko").pdf = null; slot(p, "en").pdf = null; }, slot: slot, sideOf: sideOf, viaPdfDir: viaPdfDir, buildDocx: buildDocx, mergeDup: mergeDup, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);
