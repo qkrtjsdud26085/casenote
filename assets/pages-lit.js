@@ -1039,6 +1039,98 @@
     return d;
   }
 
+  /* ---------- 형광펜 모드: the site picks the text itself (no browser selection), so Edge's mini menu never opens.
+     Drag, or click the first word and then the last word. Painted with the CSS Custom Highlight API. ---------- */
+  var PEN_OK = !!(window.CSS && window.CSS.highlights && window.Highlight && (document.caretRangeFromPoint || document.caretPositionFromPoint));
+  var PEN = PEN_OK && H.safeGet("hds_lit_pen") === "1";
+  function setPen(on) {
+    PEN = !!on && PEN_OK; H.safeSet("hds_lit_pen", PEN ? "1" : "0");
+    Array.prototype.forEach.call(document.querySelectorAll(".lit-pen-btn"), penLook);
+    Array.prototype.forEach.call(document.querySelectorAll(".lit-pdf-pane, .lit-tr-pane"), function (x) { x.classList.toggle("lit-pen", PEN); });
+    var s = window.getSelection && window.getSelection(); if (s) { s.removeAllRanges(); }
+    document.dispatchEvent(new CustomEvent("lit-pen"));
+  }
+  function penLook(b) { b.setAttribute("aria-pressed", PEN ? "true" : "false"); b.textContent = PEN ? "🖍 형광펜 켜짐" : "🖍 형광펜"; }
+  function penButton() {
+    var b = el("button", "tool-btn lit-pen-btn"); b.type = "button"; b.hidden = !PEN_OK;
+    b.title = "켜면 브라우저 메뉴(Copilot · 복사) 없이 글을 골라요: 드래그하거나, 첫 단어와 끝 단어를 차례로 누르세요. 글을 복사(Ctrl+C)하려면 끄세요";
+    penLook(b);
+    b.addEventListener("click", function () { setPen(!PEN); });
+    return b;
+  }
+  function penPaint(range) {
+    if (!PEN_OK) { return; }
+    if (range) { window.CSS.highlights.set("lit-pen", new window.Highlight(range)); } else { window.CSS.highlights.delete("lit-pen"); }
+  }
+  /* the pieces of text that can be picked: PDF text-layer spans, or the visible translation cells */
+  function penUnits(root) {
+    return Array.prototype.filter.call(root.querySelectorAll(".textLayer span, .lit-tr-ko, .lit-tr-en"), function (x) { return !x.querySelector("span") && x.textContent && x.getClientRects().length; });
+  }
+  function penCaret(x, y) {
+    if (document.caretRangeFromPoint) { var r = document.caretRangeFromPoint(x, y); return r ? { node: r.startContainer, off: r.startOffset } : null; }
+    var c = document.caretPositionFromPoint(x, y); return c ? { node: c.offsetNode, off: c.offset } : null;
+  }
+  function penEdge(unit, end) {
+    var w = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT), n, last = null;
+    while ((n = w.nextNode())) { if (!end) { return { node: n, off: 0 }; } last = n; }
+    return last ? { node: last, off: last.nodeValue.length } : null;
+  }
+  /* screen point → place in the text; between lines or in a margin it goes to the nearest piece of text */
+  function penAt(pane, x, y) {
+    function inside(c) { var e = c && c.node.nodeType === 3 && c.node.parentElement; return !!e && pane.contains(e) && !!e.closest(".textLayer span, .lit-tr-ko, .lit-tr-en"); }
+    var over = document.elementFromPoint(x, y), hit = over && over.closest && over.closest(".textLayer span, .lit-tr-ko, .lit-tr-en");
+    var c = hit && pane.contains(hit) ? penCaret(x, y) : null;
+    if (inside(c)) { return c; }
+    var root = (over && pane.contains(over) && over.closest(".lit-page, .lit-tr-row")) || pane, best = null;
+    penUnits(root).forEach(function (u) {
+      var r = u.getBoundingClientRect();
+      var dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), d = dx + dy * 4;
+      if (!best || d < best.d) { best = { u: u, r: r, d: d }; }
+    });
+    if (!best) { return null; }
+    var b = best.r;
+    if (x >= b.right) { var lc = penCaret(b.right - 1, Math.max(b.top + 1, Math.min(b.bottom - 1, y))); return best.u.classList.contains("lit-tr-ko") || best.u.classList.contains("lit-tr-en") ? (inside(lc) ? lc : penEdge(best.u, true)) : penEdge(best.u, true); }
+    if (x <= b.left && !best.u.closest(".lit-tr-row")) { return penEdge(best.u, false); }
+    c = penCaret(Math.max(b.left + 1, Math.min(b.right - 1, x)), Math.max(b.top + 1, Math.min(b.bottom - 1, y)));
+    return inside(c) && best.u.contains(c.node) ? c : penEdge(best.u, y > b.bottom);
+  }
+  function penRange(a, b) {
+    var r = document.createRange(); r.setStart(a.node, a.off); r.collapse(true);
+    if (r.comparePoint(b.node, b.off) < 0) { r.setStart(b.node, b.off); r.setEnd(a.node, a.off); } else { r.setEnd(b.node, b.off); }
+    return r;
+  }
+  /* the whole word (up to the spaces around it) at a place in the text; an old 형광펜 <mark> may split it into several text nodes */
+  function penWord(c) {
+    var unit = c.node.parentElement.closest(".textLayer span, .lit-tr-ko, .lit-tr-en"), nodes = [], s = "", at = 0, n;
+    var w = document.createTreeWalker(unit, NodeFilter.SHOW_TEXT);
+    while ((n = w.nextNode())) { if (n === c.node) { at = s.length + c.off; } nodes.push({ n: n, from: s.length }); s += n.nodeValue; }
+    var i = at, j = at;
+    while (i > 0 && !/\s/.test(s[i - 1])) { i--; }
+    while (j < s.length && !/\s/.test(s[j])) { j++; }
+    function place(k) { var x = nodes[0]; nodes.forEach(function (y) { if (y.from < k) { x = y; } }); return { node: x.n, off: k - x.from }; }
+    return penRange(place(i), place(j));
+  }
+  function penJoin(a, b) {
+    var r = a.cloneRange();
+    if (b.compareBoundaryPoints(Range.START_TO_START, a) < 0) { r.setStart(b.startContainer, b.startOffset); }
+    if (b.compareBoundaryPoints(Range.END_TO_END, a) > 0) { r.setEnd(b.endContainer, b.endOffset); }
+    return r;
+  }
+  /* text of a range without hidden lines (번역만 hides the English), one line per cell */
+  function penText(range) {
+    var top = range.commonAncestorContainer, out = "", last = null, n;
+    if (top.nodeType === 3) { return range.toString(); }
+    var w = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
+    while ((n = w.nextNode())) {
+      var cell = n.parentElement.closest(".lit-tr-ko, .lit-tr-en");
+      if (!cell || !range.intersectsNode(n) || !cell.getClientRects().length) { continue; }
+      if (last && cell !== last) { out += "\n"; }
+      out += n.nodeValue.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : undefined);
+      last = cell;
+    }
+    return out;
+  }
+
   /* ---------- selection → save popup (PDF text and translation text) ---------- */
   /* pairFn(pending) → { orig } or { ko } (+ pair) : the matching sentence in the other language, from the translation */
   function selectionSaver(pane, p, getContext, pairFn) {
@@ -1051,15 +1143,24 @@
     var carryBar = el("div", "lit-carry"); carryBar.hidden = true;
     var carryText = el("span", "lit-carry-text", "");
     var carryX = el("button", "lit-pop-x", "×"); carryX.type = "button"; carryX.setAttribute("aria-label", "이어 붙이기 그만두기"); carryX.title = "이어 붙이기 그만두기";
-    carryX.addEventListener("click", function () { setCarry(null); });
+    carryX.addEventListener("click", function () { if (penFirst) { penClear(); } else { setCarry(null); } });
     var carryIn = el("div", "lit-carry-in");
     carryIn.appendChild(carryText); carryIn.appendChild(carryX); carryBar.appendChild(carryIn);
     pane.insertBefore(carryBar, pane.firstChild);
+    /* 형광펜 모드: the first word I clicked, waiting for the last word */
+    var penFirst = null, penOn = false;
+    function penClear() { penFirst = null; if (penOn) { penOn = false; penPaint(null); } drawBar(); }
+    function penShow(range) { penOn = true; penPaint(range); }
     function setCarry(c) {
       carry = c;
-      carryBar.hidden = !c;
       popLabel.textContent = c ? "이어 붙인 문장 저장 →" : "이 문장 저장 →";
-      if (c) { var tail = c.text.length > 40 ? "…" + c.text.slice(-40) : c.text; carryText.textContent = "이어 붙이는 중 (" + c.parts + "부분) · “" + tail + "” → 나머지를 드래그하세요"; }
+      drawBar();
+    }
+    function drawBar() {
+      var c = carry;
+      carryBar.hidden = !c && !penFirst;
+      if (penFirst) { carryText.textContent = "첫 단어 “" + penFirst.toString().slice(0, 30) + "” → 끝 단어를 누르세요 (Esc로 취소)"; }
+      else if (c) { var tail = c.text.length > 40 ? "…" + c.text.slice(-40) : c.text; carryText.textContent = "이어 붙이는 중 (" + c.parts + "부분) · “" + tail + "” → 나머지를 드래그하세요"; }
     }
     function joinText(a, b) {
       a = String(a || ""); b = String(b || "");
@@ -1068,7 +1169,7 @@
       if (/[A-Za-z]-$/.test(a) && /^[a-z]/.test(b)) { return a.slice(0, -1) + b; }
       return tidy(a + " " + b);
     }
-    function clearSel() { var s = window.getSelection && window.getSelection(); if (s) { s.removeAllRanges(); } }
+    function clearSel() { penClear(); var s = window.getSelection && window.getSelection(); if (s) { s.removeAllRanges(); } }
     SECTIONS.forEach(function (sec) {
       var b = el("button", "chip", sec); b.type = "button"; b.setAttribute("data-sec", sec);
       b.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -1093,11 +1194,12 @@
     });
     pop.appendChild(more);
     var x = el("button", "lit-pop-x", "×"); x.type = "button"; x.setAttribute("aria-label", "닫기");
-    x.addEventListener("click", function () { pending = null; pop.hidden = true; });
+    x.addEventListener("click", function () { pending = null; pop.hidden = true; penClear(); });
     pop.appendChild(x);
     pane.appendChild(pop);
-    function check() {
-      var s = window.getSelection && window.getSelection();
+    /* picked = a range chosen in 형광펜 모드; without it, the browser's own selection is read */
+    function check(picked) {
+      var s = picked ? { anchorNode: picked.startContainer, rangeCount: 1, isCollapsed: picked.collapsed, getRangeAt: function () { return picked; }, toString: function () { return penText(picked); } } : window.getSelection && window.getSelection();
       if (!s || s.isCollapsed || !s.rangeCount) { return; }
       var text = selText(s, pane);
       var node = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
@@ -1133,15 +1235,77 @@
     /* starting a new drag hides the popup so it never sits on top of the text I'm selecting */
     pane.addEventListener("mousedown", function (e) {
       if (pop.contains(e.target) || e.button !== 0) { return; }
-      if (!pop.hidden) { pop.hidden = true; pending = null; }
+      if (!pop.hidden) { pop.hidden = true; pending = null; if (!penFirst) { penClear(); } }
     });
-    pane.addEventListener("mouseup", function (e) { if (pop.contains(e.target)) { return; } lastX = e.clientX || null; setTimeout(check, 10); });
-    pane.addEventListener("keyup", function (e) { if (e.shiftKey) { lastX = null; setTimeout(check, 10); } });
+    pane.addEventListener("mouseup", function (e) { if (PEN || pop.contains(e.target)) { return; } lastX = e.clientX || null; setTimeout(function () { check(); }, 10); });
+    pane.addEventListener("keyup", function (e) { if (e.shiftKey && !PEN) { lastX = null; setTimeout(function () { check(); }, 10); } });
+
+    /* ----- 형광펜 모드 ----- */
+    pane.classList.toggle("lit-pen", PEN);
+    var pd = null, edgeTimer = null;
+    function penStop() { pd = null; clearInterval(edgeTimer); edgeTimer = null; }
+    function penAlive() { if (penFirst && (penFirst.collapsed || !pane.contains(penFirst.startContainer))) { penClear(); } return penFirst; }
+    pane.addEventListener("mousedown", function (e) {
+      if (!PEN || e.button !== 0 || pane.classList.contains("lit-capturing") || pop.contains(e.target) || carryBar.contains(e.target)) { return; }
+      if (!e.target.closest || !e.target.closest(".lit-page, .lit-tr-row")) { return; }
+      /* no browser selection at all → no browser menu. (preventDefault also keeps the focus, so leave the box I was typing in) */
+      e.preventDefault();
+      var a = document.activeElement; if (a && a !== document.body && a.blur) { a.blur(); }
+      var at = penAt(pane, e.clientX, e.clientY); if (!at) { return; }
+      pd = { x: e.clientX, y: e.clientY, at: at, mx: e.clientX, my: e.clientY, moved: false, range: null };
+      /* dragging past the top or bottom edge keeps scrolling, like a normal drag */
+      edgeTimer = setInterval(function () {
+        if (!pd || !pd.moved) { return; }
+        var b = pane.getBoundingClientRect(), d = pd.my < b.top + 16 ? -14 : pd.my > b.bottom - 16 ? 14 : 0;
+        if (d) { pane.scrollTop += d; penDrag(); }
+      }, 40);
+    });
+    function penDrag() {
+      var b = pane.getBoundingClientRect();
+      var to = penAt(pane, Math.max(b.left + 2, Math.min(b.right - 2, pd.mx)), Math.max(b.top + 2, Math.min(b.bottom - 2, pd.my)));
+      if (to && pane.contains(pd.at.node)) { pd.range = penRange(pd.at, to); penShow(pd.range); }
+    }
+    function penMove(e) {
+      if (!PEN) { return; }
+      if (pd) {
+        pd.mx = e.clientX; pd.my = e.clientY;
+        if (!pd.moved && Math.abs(e.clientX - pd.x) + Math.abs(e.clientY - pd.y) < 5) { return; }
+        if (!pd.moved) { pd.moved = true; if (penFirst) { penClear(); } }
+        penDrag();
+      } else if (penFirst && penAlive() && pane.contains(e.target) && !carryBar.contains(e.target)) {
+        /* after the first word: show what would be picked up to the word under the mouse */
+        var c = penAt(pane, e.clientX, e.clientY); if (c) { penShow(penJoin(penFirst, penWord(c))); }
+      }
+    }
+    function penUp(e) {
+      if (!pd) { return; }
+      var d = pd; penStop();
+      lastX = e.clientX || null;
+      if (d.moved) {
+        if (d.range && !d.range.collapsed) { check(d.range); }
+        if (pop.hidden) { penClear(); }
+        return;
+      }
+      if (!pane.contains(d.at.node)) { return; }
+      var w = penWord(d.at); if (w.collapsed) { return; }
+      if (!penAlive()) { penFirst = w; penShow(w); drawBar(); return; }
+      var r = penJoin(penFirst, w); penFirst = null; drawBar(); penShow(r); check(r);
+      if (pop.hidden) { penClear(); }
+    }
+    function penReset() { penStop(); pending = null; pop.hidden = true; penClear(); }
+    document.addEventListener("mousemove", penMove);
+    document.addEventListener("mouseup", penUp);
+    document.addEventListener("lit-pen", penReset);
+    App.unsubs.push(function () { penStop(); if (penOn) { penPaint(null); } document.removeEventListener("mousemove", penMove); document.removeEventListener("mouseup", penUp); document.removeEventListener("lit-pen", penReset); });
     document.addEventListener("keydown", function esc(e) {
       if (!document.body.contains(pane)) { document.removeEventListener("keydown", esc); return; }
-      if (e.key === "Escape") { pending = null; pop.hidden = true; setCarry(null); }
+      if (e.key !== "Escape") { return; }
+      /* the first Esc only puts away what I picked; 크게 보기 stays open */
+      if (penFirst || pd || !pop.hidden) { e.stopImmediatePropagation(); }
+      if (penFirst && carry) { penClear(); return; }
+      penStop(); pending = null; pop.hidden = true; penClear(); setCarry(null);
     });
-    return { check: check, pop: pop, carrying: function () { return !!carry; } };
+    return { check: check, pop: pop, clear: penReset, carrying: function () { return !!carry; } };
   }
 
   /* ---------- PDF viewer ---------- */
@@ -1171,7 +1335,7 @@
     var capBtn = el("button", "tool-btn lit-cap-btn", "✂ 그림 · 표 캡처"); capBtn.type = "button";
     capBtn.title = "누른 뒤 PDF에서 그림 · 표를 네모로 드래그하세요 (Esc로 그만두기)";
     capBtn.setAttribute("aria-pressed", "false");
-    tools.appendChild(info); tools.appendChild(nav); tools.appendChild(zoom); tools.appendChild(capBtn); tools.appendChild(fullBtn);
+    tools.appendChild(info); tools.appendChild(nav); tools.appendChild(zoom); tools.appendChild(penButton()); tools.appendChild(capBtn); tools.appendChild(fullBtn);
     parent.appendChild(tools);
     var pane = el("div", "lit-pane lit-pdf-pane");
     var pages = el("div", "lit-pages");
@@ -1421,7 +1585,7 @@
       capturing = on; capClear();
       pane.classList.toggle("lit-capturing", on);
       capBtn.textContent = on ? "✕ 캡처 그만두기" : "✂ 그림 · 표 캡처"; capBtn.setAttribute("aria-pressed", on ? "true" : "false");
-      if (on) { saver.pop.hidden = true; var s0 = window.getSelection && window.getSelection(); if (s0) { s0.removeAllRanges(); } }
+      if (on) { saver.clear(); var s0 = window.getSelection && window.getSelection(); if (s0) { s0.removeAllRanges(); } }
     }
     capBtn.addEventListener("click", function () {
       if (!SL.pdf) { info.textContent = "먼저 PDF를 열어 주세요."; return; }
@@ -1974,14 +2138,14 @@
     }
     document.addEventListener("keydown", onTrKey);
     App.unsubs.push(function () { document.removeEventListener("keydown", onTrKey); if (trIsFull()) { document.body.classList.remove("lit-full-open"); } });
-    var trRight = el("div", "lit-tr-tools-r"); trRight.appendChild(fol); trRight.appendChild(trFull);
+    var trRight = el("div", "lit-tr-tools-r"); trRight.appendChild(fol); trRight.appendChild(penButton()); trRight.appendChild(trFull);
     trTools.appendChild(modes); trTools.appendChild(trRight);
     c.body.appendChild(trTools);
     var pane = el("div", "lit-pane lit-tr-pane");
     var list = el("div", "lit-tr lit-fs");
     pane.appendChild(list);
     c.body.appendChild(pane);
-    c.body.appendChild(el("p", "hint lit-tr-hint", "문단을 누르면 PDF에서 그 문단으로 가요. 원문 · 번역 어디서 드래그해도 모은 문장에 저장돼요(짝이 되는 영어 · 한국어 문장도 같이)."));
+    c.body.appendChild(el("p", "hint lit-tr-hint", "문단을 누르면 PDF에서 그 문단으로 가요. 원문 · 번역 어디서 드래그해도 모은 문장에 저장돼요(짝이 되는 영어 · 한국어 문장도 같이). 형광펜을 켜면 첫 단어 · 끝 단어를 눌러서 고르고, 문단을 눌러 PDF로 가는 기능은 잠시 쉬어요."));
     selectionSaver(pane, p, function (node) {
       var row = node.closest && node.closest(".lit-tr-row");
       if (!row || !cur) { return null; }
@@ -2040,7 +2204,7 @@
         row.appendChild(el("div", "lit-tr-en", t.en || ""));
         row.addEventListener("click", function () {
           var s0 = window.getSelection && window.getSelection();
-          if (s0 && !s0.isCollapsed) { return; }
+          if (PEN || (s0 && !s0.isCollapsed)) { return; }
           if (t.page && slot(p, "en").pdf && cur && slot(p, "en").pdf.paperId === cur.id) {
             /* I picked this paragraph: move only the PDF; the translation stays where I clicked (no 따라가기 jump) */
             pdfPage = t.page; markCur();

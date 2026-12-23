@@ -1567,3 +1567,9 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-hl-pside { font-size: 0.7rem; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted, #777); white-space: nowrap; }
 .lit-hl-pside.en { border-color: var(--accent-2-strong); color: var(--accent-2-strong); }
 .lit-f-lang select { width: 100%; }
+/* 선행 논문 분석 · 형광펜 모드 (글을 사이트가 직접 골라서 브라우저 메뉴가 안 뜸) */
+.lit-pen-btn { flex: none; }
+.lit-pen-btn[hidden] { display: none; }
+.lit-pen-btn[aria-pressed="true"] { border-color: #c9971c; background: rgba(240, 196, 70, 0.28); }
+.lit-pen .lit-page, .lit-pen .lit-tr-row, .lit-pen .textLayer span { cursor: text; }
+::highlight(lit-pen) { background-color: rgba(240, 170, 40, 0.5); }
