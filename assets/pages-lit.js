@@ -921,7 +921,9 @@
     }
     return { title: parts.join(" ") || paper.title, from: [who, year].filter(Boolean).join(" · ") };
   }
-  /* opts.pageOnly: the paper is named once above, so each sentence carries only (p. 84) */
+  /* the Korean of a 모은 문장: its translation, or the sentence itself when that is Korean; "" = no Korean yet */
+  function koOf(h) { return h.ko || (/[가-힣]/.test(h.text || "") ? h.text : ""); }
+  /* opts.pageOnly: the paper is named once above, so each sentence carries only (p. 84); opts.koOnly: no English, except where there is no Korean */
   function hlBlocks(p, items, opts) {
     opts = opts || {};
     items = mergeDup(items);
@@ -945,11 +947,11 @@
         var same = memo && ((i && memoOf(xs[i - 1]) === memo) || (i + 1 < xs.length && memoOf(xs[i + 1]) === memo));
         if (same && !(i && memoOf(xs[i - 1]) === memo)) { out.push({ kind: "group", runs: [{ text: memo, bold: true }] }); }
         var lead = memo && !same && memo.length <= 30 && memo.indexOf("\n") === -1;
-        var text = h.fig ? String(h.text || "").replace(/ ?\(PDF \d+쪽\)$/, "") || "그림 · 표" : wordClean(h.text, words);
+        var text = h.fig ? String(h.text || "").replace(/ ?\(PDF \d+쪽\)$/, "") || "그림 · 표" : wordClean(opts.koOnly ? koOf(h) || "[번역 없음] " + h.text : h.text, words);
         if (h.fig && text.indexOf("그림 · 표") !== 0) { text = "그림 · 표: " + text; }
         var runs = (lead ? [{ text: memo.replace(/\.$/, "") + ". ", bold: true }] : []).concat([{ text: text + " " }, { text: citeFor(paper, h), color: "7F7F7F" }]);
-        if (h.orig) { runs.push({ text: "\n원문: " + h.orig, small: true, color: "7F7F7F" }); }
-        if (h.ko) { runs.push({ text: "\n번역: " + wordClean(h.ko, words), small: true, color: "595959" }); }
+        if (h.orig && !opts.koOnly) { runs.push({ text: "\n원문: " + h.orig, small: true, color: "7F7F7F" }); }
+        if (h.ko && !opts.koOnly) { runs.push({ text: "\n번역: " + wordClean(h.ko, words), small: true, color: "595959" }); }
         if (memo && !same && !lead) { runs.push({ text: "\n메모. ", bold: true }, { text: memo }); }
         out.push({ kind: same ? "bullet2" : "bullet", runs: runs, keep: !!h.fig });
         if (h.fig) { out.push({ kind: "image", ind: same ? 720 : 360, w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } }); }
@@ -2587,7 +2589,7 @@
     var refs = el("div", "lit-refs");
     paneL.appendChild(refs);
     /* one line of the 내보내기 panel: icon · name · what it does · how many */
-    var ICON = { down: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 10v7M9 14l3 3 3-3"/>', plus: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/>', check: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 14l2 2 4-4"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', undo: '<path d="M8 5L4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10H9"/>' };
+    var ICON = { ko: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 11h3.5c0 3-1.3 4.800-3.500 6M15 10.500v7M15 13.500h1.500"/>', down: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 10v7M9 14l3 3 3-3"/>', plus: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/>', check: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 14l2 2 4-4"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/>', undo: '<path d="M8 5L4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10H9"/>' };
     function exRow(b, cls, icon, title, sub) {
       b = b || el("button"); b.type = "button"; b.className = "lit-ex-row " + cls; b.textContent = "";
       var i = el("span", "lit-ex-ic"); i.setAttribute("aria-hidden", "true");
@@ -2605,11 +2607,11 @@
     var unsaveAll = exRow(null, "lit-unsave-all", "undo", "저장 표시 되돌리기", "");
     /* [새 문장만]: only what isn't in a Word file yet. Either button marks its sentences as saved (savedAt), so the next file has only new ones */
     var going = null;
-    function hlDoc(items, what, noFilter) {
+    function hlDoc(items, what, noFilter, koOnly) {
       going = items.map(function (h) { return h.id; });
       var kept = mergeDup(items).length, gs = byPaper(items), ps = papersOf(items);
       var blocks = [{ kind: "title", runs: PROJ[p].name + ": 모은 문장 정리" },
-        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호, 굵은 글씨는 메모입니다. 저장한 날: " + H.todayStr() + (noFilter ? "" : filterText()) }];
+        { kind: "p", runs: "선행 논문 " + gs.length + "편에서 모은 문장(" + what + " " + items.length + "개" + (kept < items.length ? ", 겹치는 " + (items.length - kept) + "개는 합침" : "") + ")을 논문별로 나누고, 그 안에서 " + SECTIONS.join(" · ") + " 순으로 정리한 자료입니다. 문장은 논문에 나오는 순서이고, 괄호 안은 쪽번호, 굵은 글씨는 메모입니다. " + (koOnly ? "한국어만 담았고, 번역이 없는 문장은 [번역 없음]을 붙여 원문으로 두었습니다. " : "") + "저장한 날: " + H.todayStr() + (noFilter ? "" : filterText()) }];
       function known(x) { return !!(x && (x.authors || []).filter(Boolean).length); }
       function name(g) { return known(g.paper) ? apaInText(Object.assign({}, g.paper, { offset: 0 }), null).replace(/^\(|\)$/g, "") : g.paper ? fileName(g.paper).title : g.label; }
       function under(g) { return known(g.paper) ? g.paper.title || g.paper.file || "" : g.paper ? fileName(g.paper).from : ""; }
@@ -2632,7 +2634,7 @@
       gs.forEach(function (g, i) {
         blocks.push({ kind: "h2", mark: "lit" + i, runs: name(g) });
         if (under(g)) { blocks.push({ kind: "small", runs: under(g), keep: true }); }
-        blocks = blocks.concat(hlBlocks(p, g.items, { pageOnly: true }));
+        blocks = blocks.concat(hlBlocks(p, g.items, { pageOnly: true, koOnly: koOnly }));
       });
       if (ps.length) { blocks.push({ kind: "h2", mark: "litref", runs: "참고문헌" }); ps.forEach(function (x) {
         if (known(x)) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); return; }
@@ -2686,6 +2688,8 @@
       wordPick._set("체크한 문장 저장", t ? "네모로 체크한 문장" : "문장 앞 네모를 체크하세요", t);
       word._set(picked() ? "고른 문장 저장" : "전체 문장 저장", only ? "선택한 논문의 문장" : picked() ? "조건에 맞는 문장" : "모든 논문의 문장", all);
       wordNew._set("새 문장만 저장", nw ? "아직 저장하지 않은 문장" : "새로 모은 문장이 없어요", nw);
+      var ks = koItems(), no = ks.filter(function (h) { return !h.fig && !koOf(h); }).length;
+      wordKo._set("한국어만 저장", no ? "번역 없는 " + no + "개는 영어로 들어가요" : (t ? "체크한" : picked() ? "고른" : "모든") + " 문장을 영어 원문 없이", ks.length);
       unsaveAll._set("저장 표시 되돌리기", !un ? "저장한 문장이 없어요" : (t ? "체크한" : picked() ? "고른" : "저장한") + " 문장을 새 문장으로", un);
       copyBtn.disabled = jsonBtn.disabled = !all;
     }
@@ -2718,8 +2722,15 @@
       return hlDoc(items, "체크한 문장", true);
     }, function () { return "모은문장_" + PROJ[p].short + "_체크한문장_" + H.todayStr() + ".docx"; }, markSaved);
     exRow(wordPick, "lit-word-pick", "check", "체크한 문장 저장", "");
+    /* 한국어만: the ticked sentences, or else the ones picked now */
+    function koItems() { var t = tickedItems(); return t.length ? t : filtered(); }
+    var wordKo = wordButton("한국어만 저장", function () {
+      var t = tickedItems().length;
+      return hlDoc(koItems(), t ? "체크한 문장" : picked() ? "고른 문장" : "전체", !!t, true);
+    }, function () { return "모은문장_" + PROJ[p].short + (tickedItems().length ? "_체크한문장" : picked() ? "_고른문장" : "_전체") + "_한국어_" + H.todayStr() + ".docx"; }, markSaved);
+    exRow(wordKo, "lit-word-ko", "ko", "한국어만 저장", "");
     ex.box.appendChild(el("div", "lit-ex-label", "Word 파일"));
-    [wordPick, word, wordNew].forEach(function (b) { ex.box.appendChild(b); });
+    [wordPick, word, wordNew, wordKo].forEach(function (b) { ex.box.appendChild(b); });
     ex.box.appendChild(el("div", "lit-ex-line"));
     [unsaveAll, copyBtn, jsonBtn].forEach(function (b) { ex.box.appendChild(b); });
     root.appendChild(el("p", "hint lit-hl-tip", "Whimsical 마인드맵은 [내보내기 › JSON 내보내기]로 받은 파일을 연구 폴더에 두고 Claude에게 \"모은 문장 Whimsical로 정리해 줘\"라고 하면 만들어 드려요."));

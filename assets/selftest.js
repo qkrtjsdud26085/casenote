@@ -1180,6 +1180,17 @@
       ok("lit unsave from menu", exN("new") === "3" && $("#view .lit-unsave-all").disabled && window.__MOCK_STORE["research/lit_ias_hl"].items.length === 3 && !window.__MOCK_STORE["research/lit_ias_hl"].items.some(function (h) { return h.savedAt || h.savedPrev; }) && !$("#view .lit-unsave"));
       setVal($("#view .lit-hlp-lines .lit-q"), "Brand"); await sleep(40); $("#view .lit-hlp-backbtn").click(); await sleep(40);
       ok("lit back to papers clears sentence filters", !$("#view .lit-ps").hidden && $("#view .lit-ps-see").textContent === "문장 3개 보기", $("#view .lit-ps-see").textContent);
+      /* 한국어만: translation instead of the English; a Korean sentence as it is; no translation yet → kept in English */
+      var koAll = window.__MOCK_STORE["research/lit_ias_hl"].items, koBase = { paperId: hlKeep[0].paperId, section: "방법", memo: "", createdAt: "2026-12-23" };
+      await App.setDoc(L.refs("ias").hl, { items: [Object.assign({ id: "k1", page: 1, text: "English one", ko: "한국어 하나" }, koBase), Object.assign({ id: "k2", page: 2, text: "한국어 둘", orig: "English two" }, koBase), Object.assign({ id: "k3", page: 3, text: "English three" }, koBase)] }); await sleep(120);
+      var koSub = $("#view .lit-word-ko .lit-ex-s").textContent, koName = "", koClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { koName = this.download; };
+      var xk = await wordClick("#view .lit-word-ko");
+      ok("lit word ko only", /한국어 하나/.test(xk) && /한국어 둘/.test(xk) && !/English one|English two|원문: |번역: /.test(xk) && /\[번역 없음\] English three/.test(xk) && /번역 없는 1개/.test(koSub) && /_전체_한국어_/.test(koName), koName + koSub);
+      $("#view .lit-hl-item[data-id='k1'] .lit-hl-pick").click(); await sleep(30);
+      xk = await wordClick("#view .lit-word-ko"); HTMLAnchorElement.prototype.click = koClick;
+      ok("lit word ko only ticked", /한국어 하나/.test(xk) && !/한국어 둘|English/.test(xk) && /_체크한문장_한국어_/.test(koName), koName);
+      $("#view .lit-hl-pickclr").click(); await App.setDoc(L.refs("ias").hl, { items: koAll }); await sleep(100);
       /* memos: the same one in a row once, a short one in front, a long one under; spacing slips; file names as titles */
       var mk = function (id, page, text, memo) { return { id: id, paperId: hlKeep[0].paperId, text: text, orig: "", page: page, section: "방법", memo: memo || "", createdAt: "2026-12-23" }; };
       await App.setDoc(L.refs("ias").hl, { items: [mk("m1", 1, "First under memo", "IRT 소개"), mk("m2", 2, "Second under memo", "IRT 소개"), mk("m3", 3, "Led by memo", "변별도 기준"), mk("m4", 4, "Long memo line", "이 문장은 방법 부분에서 표본 크기를 설명할 때 근거로 쓰면 좋겠다"), mk("m5", 5, "Plain line")] }); await sleep(120);
