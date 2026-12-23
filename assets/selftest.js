@@ -1085,6 +1085,33 @@
     $("#view .lit-hl-edit-text").value = "버릴 글"; $("#view .lit-hl-edit-text").dispatchEvent(new Event("input", { bubbles: true }));
     $("#view .lit-hl-edit-text").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await sleep(40);
     ok("lit edit cancel", !$("#view .lit-hl-edit-text") && /\(edited\)/.test($("#view .lit-hl-text").textContent) && ((window.__MOCK_STORE["research/lit_ias_hl"] || {}).items || [])[0].text === edH.text);
+    /* Word: 새 문장만 / 전체, duplicates merged without losing words */
+    var md = L.mergeDup([
+      { id: "a", paperId: "x", section: "서론", page: 2, text: "scores were low, r = -.45, in both groups.", memo: "메모1" },
+      { id: "b", paperId: "x", section: "논의", page: 5, text: "scores were low, r = -.45", memo: "메모2" },
+      { id: "c", paperId: "x", section: "서론", page: 2, text: "scores were low, r = .45, in both groups." },
+      { id: "d", paperId: "y", section: "서론", page: 2, text: "scores were low, r = -.45, in both groups." },
+      { id: "e", paperId: "x", section: "서론", page: 2, text: "scores were low", ko: "점수가 낮았다" }]);
+    ok("lit merge duplicates safely", md.map(function (h) { return h.id; }).join("") === "acde" && md[0].pages.join() === "2,5" && md[0].alsoIn.join() === "논의" && md[0].memo === "메모1 / 메모2", JSON.stringify(md));
+    if (libsOk) {
+      var hlKeep = JSON.parse(JSON.stringify(window.__MOCK_STORE["research/lit_ias_hl"].items)), realUrl = URL.createObjectURL, gotBlob = null;
+      URL.createObjectURL = function (b) { gotBlob = b; return realUrl.call(URL, b); };
+      var wordClick = async function (sel) { gotBlob = null; $(sel).click(); for (var ww = 0; ww < 60 && !gotBlob; ww++) { await sleep(50); } await sleep(150); if (!gotBlob) { return ""; } var zz = await JSZip.loadAsync(gotBlob); wordClick.zip = zz; return zz.file("word/document.xml").async("string"); };
+      ok("lit word new count", /새 문장만 Word로 저장 \(1\)/.test($("#view .lit-word-new").textContent) && !$("#view .lit-hl-new"), $("#view .lit-word-new").textContent);
+      var x1 = await wordClick("#view .lit-word-new");
+      ok("lit word saves and marks", /sub-scales/.test(x1) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt && /저장 \(0\)/.test($("#view .lit-word-new").textContent) && !$("#view .lit-saved-msg").hidden && !/PAGEREF/.test(x1), $("#view .lit-word-new").textContent);
+      await App.setDoc(L.refs("ias").hl, { items: window.__MOCK_STORE["research/lit_ias_hl"].items.concat([{ id: "zz1", paperId: hlKeep[0].paperId, text: "Brand new line", orig: "", page: 2, section: "논의", memo: "", createdAt: "2026-12-23" }, { id: "zz2", paperId: "gone", text: "Lost paper line", orig: "", page: 1, section: "기타", memo: "", createdAt: "2026-12-23" }]) }); await sleep(120);
+      ok("lit new tag", $$("#view .lit-hl-new").length === 2 && /저장 \(2\)/.test($("#view .lit-word-new").textContent));
+      var x2 = await wordClick("#view .lit-word-new");
+      ok("lit word new only", /Brand new line/.test(x2) && !/sub-scales/.test(x2), x2.slice(0, 300));
+      ok("lit word contents page", (x2.match(/PAGEREF lit\w+ \\# "00"/g) || []).length === 3 && /w:name="lit0"/.test(x2) && !!wordClick.zip.file("word/settings.xml") && !/leader|pBdr|w:shd/.test(x2) && (x2.match(/w:color w:val="(\w+)"/g) || []).every(function (m) { return /7F7F7F|595959/.test(m); }));
+      $("#view .lit-unsave").click(); await sleep(150);
+      ok("lit word undo mark", /저장 \(2\)/.test($("#view .lit-word-new").textContent) && !!window.__MOCK_STORE["research/lit_ias_hl"].items[0].savedAt, $("#view .lit-word-new").textContent);
+      var x3 = await wordClick("#view .lit-word:not(.lit-word-new)");
+      ok("lit word all", /Brand new line/.test(x3) && /sub-scales/.test(x3) && /저장 \(0\)/.test($("#view .lit-word-new").textContent));
+      URL.createObjectURL = realUrl;
+      await App.setDoc(L.refs("ias").hl, { items: hlKeep }); await sleep(100);
+    }
     await go("lit-diss-hl"); await sleep(120);
     ok("lit diss separate", $$("#view .lit-hl-item").length === 0 && /아직 모은 문장이 없어요/.test($("#view .lit-hl-list").textContent));
     if (libsOk) {

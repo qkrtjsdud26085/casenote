@@ -1573,3 +1573,7 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-pen-btn[aria-pressed="true"] { border-color: #c9971c; background: rgba(240, 196, 70, 0.28); }
 .lit-pen .lit-page, .lit-pen .lit-tr-row, .lit-pen .textLayer span { cursor: text; }
 ::highlight(lit-pen) { background-color: rgba(240, 170, 40, 0.5); }
+/* 모은 문장 · 아직 Word로 저장하지 않은 문장 */
+.lit-hl-new { display: inline-block; margin: 0 6px 2px 0; padding: 0 7px; font-size: 0.68rem; color: var(--accent-2-strong); border: 1px solid var(--accent-2); border-radius: 999px; }
+.lit-saved-msg { margin: 0 0 12px; }
+.lit-saved-msg[hidden] { display: none; }

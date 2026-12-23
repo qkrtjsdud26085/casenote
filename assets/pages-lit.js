@@ -619,17 +619,33 @@
   function xmlEsc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   /* blocks: { kind: "title"|"h2"|"h3"|"p"|"quote"|"ref"|"small"|"bullet", runs: [{ text, italic, bold }] | text } */
   function docxXml(blocks) {
+    /* black and gray only, no borders or fills. Big headings are large and bold, small headings plain bold, extra lines small gray */
     var P = {
-      title: { ppr: '<w:spacing w:after="120"/>', rpr: '<w:b/><w:sz w:val="34"/>' },
-      h2: { ppr: '<w:keepNext/><w:spacing w:before="320" w:after="120"/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="2" w:color="DCD0AE"/></w:pBdr>', rpr: '<w:b/><w:sz w:val="26"/><w:color w:val="8A3324"/>' },
-      h3: { ppr: '<w:keepNext/><w:spacing w:before="200" w:after="80"/>', rpr: '<w:b/><w:sz w:val="22"/>' },
+      title: { ppr: '<w:spacing w:after="60"/>', rpr: '<w:b/><w:sz w:val="36"/>' },
+      h2: { ppr: '<w:keepNext/><w:spacing w:before="560" w:after="60"/><w:outlineLvl w:val="0"/>', rpr: '<w:b/><w:sz w:val="30"/>' },
+      sub: { ppr: '<w:keepNext/><w:spacing w:after="120"/>', rpr: '<w:sz w:val="18"/><w:color w:val="7F7F7F"/>' },
+      h3: { ppr: '<w:keepNext/><w:spacing w:before="280" w:after="80"/><w:outlineLvl w:val="1"/>', rpr: '<w:b/><w:sz w:val="23"/><w:color w:val="595959"/>' },
       p: { ppr: '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/>', rpr: "" },
       bullet: { ppr: '<w:spacing w:after="80"/><w:ind w:left="360" w:hanging="240"/>', rpr: "" },
-      quote: { ppr: '<w:spacing w:before="120" w:after="40" w:line="300" w:lineRule="auto"/><w:ind w:left="360"/><w:pBdr><w:left w:val="single" w:sz="12" w:space="8" w:color="3F6152"/></w:pBdr>', rpr: "" },
-      small: { ppr: '<w:spacing w:after="80"/><w:ind w:left="360"/>', rpr: '<w:sz w:val="18"/><w:color w:val="6B6151"/>' },
+      quote: { ppr: '<w:spacing w:before="140" w:after="40" w:line="300" w:lineRule="auto"/>', rpr: "" },
+      small: { ppr: '<w:spacing w:after="60"/>', rpr: '<w:sz w:val="18"/><w:color w:val="7F7F7F"/>' },
       ref: { ppr: '<w:spacing w:after="120" w:line="300" w:lineRule="auto"/><w:ind w:left="720" w:hanging="720"/>', rpr: "" }
     };
+    /* 목차: "05  큰 제목" with small gray "서론 · 방법" under the title, no dotted line. The number is Word's own page number
+       (PAGEREF, filled in when Word opens the file), so it is never made up here; the gaps shrink so the list stays on one page */
+    var marks = 0, tocN = blocks.filter(function (b) { return b.kind === "toc"; }).length;
+    var gap = Math.max(80, Math.min(520, Math.floor(11800 / Math.max(1, tocN)) - 800));
+    function run(rpr, inner) { return "<w:r><w:rPr>" + rpr + "</w:rPr>" + inner + "</w:r>"; }
+    function tocXml(b) {
+      var num = '<w:b/><w:sz w:val="40"/>', fc = function (t) { return run(num, '<w:fldChar w:fldCharType="' + t + '"/>'); };
+      return '<w:p><w:pPr><w:keepNext/><w:tabs><w:tab w:val="left" w:pos="1080"/></w:tabs><w:spacing w:before="' + gap + '" w:after="0" w:line="500" w:lineRule="atLeast"/><w:ind w:left="1080" w:hanging="1080"/></w:pPr>' +
+        fc("begin") + run(num, '<w:instrText xml:space="preserve"> PAGEREF ' + b.mark + ' \\# "00" \\h </w:instrText>') + fc("separate") + run(num, "<w:t>–</w:t>") + fc("end") +
+        run("", "<w:tab/>") + run('<w:b/><w:sz w:val="28"/>', '<w:t xml:space="preserve">' + xmlEsc(b.runs) + "</w:t>") + "</w:p>" +
+        (b.sub ? '<w:p><w:pPr><w:spacing w:after="0"/><w:ind w:left="1080"/></w:pPr>' + run('<w:sz w:val="18"/><w:color w:val="7F7F7F"/>', '<w:t xml:space="preserve">' + xmlEsc(b.sub) + "</w:t>") + "</w:p>" : "");
+    }
     var body = blocks.map(function (b) {
+      if (b.kind === "toc") { return tocXml(b); }
+      if (b.kind === "newpage") { return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'; }
       var st0 = P[b.kind] || P.p;
       var runs = typeof b.runs === "string" ? [{ text: b.runs }] : (b.runs || []);
       var rs = runs.map(function (r) {
@@ -647,8 +663,9 @@
           '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
           '<pic:nvPicPr><pic:cNvPr id="' + b.n + '" name="' + b.file + '"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="' + b.rid + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
           '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
-        return '<w:p><w:pPr><w:spacing w:before="120" w:after="60"/><w:ind w:left="360"/></w:pPr>' + rs + "</w:p>";
+        return '<w:p><w:pPr><w:spacing w:before="120" w:after="60"/></w:pPr>' + rs + "</w:p>";
       }
+      if (b.mark) { marks += 1; rs = '<w:bookmarkStart w:id="' + marks + '" w:name="' + b.mark + '"/>' + rs + '<w:bookmarkEnd w:id="' + marks + '"/>'; }
       return "<w:p><w:pPr>" + st0.ppr + "</w:pPr>" + rs + "</w:p>";
     }).join("");
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' + body +
@@ -662,7 +679,10 @@
     })).then(function () { return loadLib("JSZip"); }).then(function (JSZip) {
       var z = new JSZip(), add = z.file;
       z.file = function (name, data) { return add.call(z, name, data, { createFolders: false }); };
-      var rels = "", n = 0;
+      /* a 목차 needs Word to fill in the page numbers when it opens the file (Word asks once) */
+      var hasToc = blocks.some(function (b) { return b.kind === "toc"; });
+      var rels = hasToc ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>' : "", n = 0;
+      if (hasToc) { z.file("word/settings.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:updateFields w:val="true"/></w:settings>'); }
       blocks.forEach(function (b) {
         if (b.kind !== "image" || !b.img) { return; }
         var m = /^data:image\/(png|jpeg);base64,(.*)$/.exec(b.img);
@@ -671,7 +691,7 @@
         add.call(z, "word/media/" + b.file, m[2], { base64: true, createFolders: false });
         rels += '<Relationship Id="' + b.rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + b.file + '"/>';
       });
-      z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+      z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' + (hasToc ? '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' : "") + '</Types>');
       z.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
       z.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + rels + '</Relationships>');
       z.file("word/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="맑은 고딕" w:eastAsia="맑은 고딕" w:hAnsi="맑은 고딕" w:cs="맑은 고딕"/><w:sz w:val="21"/><w:szCs w:val="21"/><w:lang w:val="en-US" w:eastAsia="ko-KR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>');
@@ -685,41 +705,66 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
   }
-  function wordButton(label, makeBlocks, makeName) {
+  /* onSaved runs after the file is made; b._label = a label that may change meanwhile */
+  function wordButton(label, makeBlocks, makeName, onSaved) {
     var b = el("button", "tool-btn lit-word", label || "Word로 저장"); b.type = "button";
     b.addEventListener("click", function () {
       var blocks;
       try { blocks = makeBlocks(); } catch (e) { window.alert(e.message); return; }
       if (!blocks) { return; }
       var old = b.textContent; b.textContent = "만드는 중…"; b.disabled = true;
-      buildDocx(blocks).then(function (blob) { saveBlob(blob, makeName()); })
+      buildDocx(blocks).then(function (blob) { saveBlob(blob, makeName()); if (onSaved) { return onSaved(); } })
         .catch(function (err) { window.alert("Word 파일을 만들지 못했어요: " + err.message); })
-        .then(function () { b.textContent = old; b.disabled = false; });
+        .then(function () { b.textContent = b._label || old; b.disabled = false; });
     });
     return b;
+  }
+  /* Word only: the same sentence kept twice, or a piece of a longer kept sentence (same paper), is written once.
+     Only when every word of it is really inside the longer one, so nothing is lost; its pages, 묶음 and memos move to the longer one */
+  function mergeDup(items) {
+    function flat(s) { return String(s || "").replace(/[\s“”"]+/g, "").replace(/[.,;:]+$/, ""); }
+    function parts(h) { return [h.text, h.orig, h.ko].map(flat).filter(Boolean); }
+    var order = items.map(function (h, i) { return { h: h, i: i, f: parts(h) }; });
+    order.forEach(function (x) { x.len = x.f.join("").length; });
+    var keep = [];
+    order.slice().sort(function (a, b) { return b.len - a.len || a.i - b.i; }).forEach(function (x) {
+      var into = !x.h.fig && x.f.length ? keep.filter(function (k) {
+        return !k.h.fig && k.h.paperId === x.h.paperId && x.f.every(function (t) { return k.f.some(function (u) { return u.indexOf(t) !== -1; }); });
+      })[0] : null;
+      if (!into) { keep.push(Object.assign(x, { pages: [x.h.page], secs: [], memos: x.h.memo ? [x.h.memo] : [] })); return; }
+      if (x.h.page && into.pages.indexOf(x.h.page) === -1) { into.pages.push(x.h.page); }
+      if (x.h.section !== into.h.section && into.secs.indexOf(x.h.section) === -1) { into.secs.push(x.h.section); }
+      if (x.h.memo && into.memos.indexOf(x.h.memo) === -1) { into.memos.push(x.h.memo); }
+    });
+    return keep.sort(function (a, b) { return a.i - b.i; }).map(function (k) {
+      return Object.assign({}, k.h, { pages: k.pages.filter(Boolean).sort(function (a, b) { return a - b; }), alsoIn: k.secs, memo: k.memos.join(" / ") });
+    });
   }
   /* opts.pageOnly: the paper is named once above, so each sentence carries only (p. 84) */
   function hlBlocks(p, items, opts) {
     opts = opts || {};
-    function citeFor(paper, page) {
-      if (!opts.pageOnly) { return apaInText(paper, page); }
-      return page ? "(p. " + (paper ? journalPage(paper, page) : page) + ")" : "";
+    items = mergeDup(items);
+    function citeFor(paper, h) {
+      var also = h.alsoIn && h.alsoIn.length ? " · " + h.alsoIn.join(" · ") + "에도 모음" : "";
+      if (!opts.pageOnly) { return apaInText(paper, h.page) + also; }
+      var ns = (h.pages && h.pages.length ? h.pages : [h.page]).filter(Boolean).map(function (n) { return paper ? journalPage(paper, n) : n; });
+      return (ns.length ? "(" + (ns.length > 1 ? "pp. " : "p. ") + ns.join(", ") + ")" : "") + also;
     }
     var out = [];
     SECTIONS.forEach(function (sec) {
       var xs = items.filter(function (h) { return h.section === sec; });
       if (!xs.length) { return; }
-      out.push({ kind: "h3", runs: sec + " (" + xs.length + ")" });
+      out.push({ kind: "h3", runs: sec });
       xs.sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
       xs.forEach(function (h) {
         var paper = paperById(p, h.paperId);
         if (h.fig) {
-          out.push({ kind: "quote", runs: [{ text: "[그림 · 표] " + h.text + " " }, { text: citeFor(paper, h.page), color: "3F6152" }] });
+          out.push({ kind: "quote", runs: [{ text: "[그림 · 표] " + h.text + " " }, { text: citeFor(paper, h), color: "7F7F7F" }] });
           out.push({ kind: "image", w: Math.round((h.w || 1200) / 2), h: Math.round((h.h || 800) / 2), load: function () { return loadFig(p, h.figId); } });
           if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
           return;
         }
-        out.push({ kind: "quote", runs: [{ text: "“" + h.text + "” " }, { text: citeFor(paper, h.page), color: "3F6152" }] });
+        out.push({ kind: "quote", runs: [{ text: "“" + h.text + "” " }, { text: citeFor(paper, h), color: "7F7F7F" }] });
         if (h.orig) { out.push({ kind: "small", runs: "원문: " + h.orig }); }
         if (h.ko) { out.push({ kind: "small", runs: "번역: " + h.ko }); }
         if (h.memo) { out.push({ kind: "small", runs: "메모: " + h.memo }); }
@@ -940,6 +985,7 @@
     } else {
       d.appendChild(el("div", "lit-hl-text", "“" + h.text + "”"));
     }
+    if (opts.isNew) { var nt = el("span", "lit-hl-new", "새 문장"); nt.title = "아직 Word로 저장하지 않은 문장"; d.insertBefore(nt, d.firstChild); }
     var draft = EDIT[h.id];
     if (draft) { d.classList.add("editing"); d.appendChild(editBox()); }
     if (h.orig && !draft) { d.appendChild(el("div", "lit-hl-orig", "원문 · " + h.orig)); }
@@ -1993,7 +2039,7 @@
         });
       }
       var hs = st(p).hl.filter(function (h) { return h.paperId === paper.id; });
-      if (hs.length) { blocks.push({ kind: "h2", runs: "모은 문장 (" + hs.length + ")" }); blocks = blocks.concat(hlBlocks(p, hs, { pageOnly: true })); }
+      if (hs.length) { blocks.push({ kind: "h2", runs: "모은 문장" }); blocks = blocks.concat(hlBlocks(p, hs, { pageOnly: true })); }
       return blocks;
     }, function () { return "선행논문_" + PROJ[p].short + "_" + fileTag(bar.current()) + ".docx"; });
     bar = paperBar(view, p, {
@@ -2266,6 +2312,7 @@
     tools.appendChild(psel); tools.appendChild(q);
     var acts = el("div", "lit-hl-acts lit-hl-acts-top");
     c.body.appendChild(acts);
+    var msgSlot = el("div"); c.body.appendChild(msgSlot);
     c.body.appendChild(tools); c.body.appendChild(chips);
     var list = el("div", "lit-hl-list");
     c.body.appendChild(list);
@@ -2273,19 +2320,68 @@
     c.body.appendChild(refs);
     var copyBtn = el("button", "tool-btn", "참고문헌 복사"); copyBtn.type = "button";
     var jsonBtn = el("button", "tool-btn", "JSON 내보내기"); jsonBtn.type = "button";
-    var word = wordButton("Word로 저장", function () {
-      var items = filtered();
-      if (!items.length) { throw new Error("저장할 문장이 없어요."); }
-      var blocks = [{ kind: "title", runs: "모은 문장 · " + PROJ[p].name }, { kind: "small", runs: H.todayStr() + " · " + items.length + "개" + filterText() }];
+    /* [새 문장만]: only what isn't in a Word file yet. Either button marks its sentences as saved (savedAt), so the next file has only new ones */
+    var going = null;
+    function hlDoc(items, what) {
+      going = { ids: items.map(function (h) { return h.id; }), was: {} };
+      items.forEach(function (h) { going.was[h.id] = h.savedAt || ""; });
+      var kept = mergeDup(items).length, gs = byPaper(items), ps = papersOf(items);
+      var blocks = [{ kind: "title", runs: "모은 문장 · " + PROJ[p].name },
+        { kind: "small", runs: H.todayStr() + " · " + what + " " + items.length + "개" + (kept < items.length ? " (겹치는 " + (items.length - kept) + "개는 합침)" : "") + filterText() }];
+      function name(g) { return g.paper && (g.paper.authors || []).filter(Boolean).length ? apaInText(Object.assign({}, g.paper, { offset: 0 }), null).replace(/^\(|\)$/g, "") : g.label; }
+      if (gs.length > 1) {
+        gs.forEach(function (g, i) {
+          var left = mergeDup(g.items);
+          blocks.push({ kind: "toc", mark: "lit" + i, runs: name(g), sub: SECTIONS.filter(function (sec) { return left.some(function (h) { return h.section === sec; }); }).join(" · ") });
+        });
+        if (ps.length) { blocks.push({ kind: "toc", mark: "litref", runs: "참고문헌" }); }
+        blocks.push({ kind: "newpage" });
+      }
       /* one heading per paper, its sentences under it with (p. …) only; the full references once at the end */
-      byPaper(items).forEach(function (g) {
-        blocks.push({ kind: "h2", runs: g.label + " · " + g.items.length + "개" });
+      gs.forEach(function (g, i) {
+        blocks.push({ kind: "h2", mark: "lit" + i, runs: name(g) });
+        if (g.paper && name(g) !== g.label) { blocks.push({ kind: "sub", runs: g.paper.title || g.paper.file || "" }); }
         blocks = blocks.concat(hlBlocks(p, g.items, { pageOnly: true }));
       });
-      var ps = papersOf(items);
-      if (ps.length) { blocks.push({ kind: "h2", runs: "참고문헌" }); ps.forEach(function (x) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); }); }
+      if (ps.length) { blocks.push({ kind: "h2", mark: "litref", runs: "참고문헌" }); ps.forEach(function (x) { blocks.push({ kind: "ref", runs: apaRefRuns(x) }); }); }
       return blocks;
-    }, function () { return "모은문장_" + PROJ[p].short + "_" + H.todayStr() + ".docx"; });
+    }
+    function stamp(ids, valueOf) {
+      return updateHighlights(p, function (xs) {
+        return xs.map(function (h) {
+          if (ids.indexOf(h.id) === -1) { return h; }
+          var o = Object.assign({}, h), v = valueOf(h.id);
+          if (v) { o.savedAt = v; } else { delete o.savedAt; }
+          return o;
+        });
+      });
+    }
+    function markSaved() {
+      var g = going, now = new Date().toISOString();
+      return stamp(g.ids, function () { return now; }).then(function () {
+        clear(savedMsg);
+        savedMsg.appendChild(document.createTextNode(g.ids.length + "개를 저장한 문장으로 표시했어요. 다음엔 새로 모은 문장만 저장할 수 있어요. "));
+        var un = el("button", "tool-btn lit-unsave", "표시 되돌리기"); un.type = "button";
+        un.addEventListener("click", function () { un.disabled = true; stamp(g.ids, function (id) { return g.was[id]; }).then(function () { clear(savedMsg); savedMsg.hidden = true; }); });
+        savedMsg.appendChild(un); savedMsg.hidden = false;
+      });
+    }
+    function fresh() { return filtered().filter(function (h) { return !h.savedAt; }); }
+    var wordNew = wordButton("새 문장만 Word로 저장", function () {
+      var items = fresh();
+      if (!items.length) { throw new Error("새로 모은 문장이 없어요. 전에 저장한 문장까지 받으려면 [전체 Word로 저장]을 누르세요."); }
+      return hlDoc(items, "새 문장");
+    }, function () { return "모은문장_" + PROJ[p].short + "_새문장_" + H.todayStr() + ".docx"; }, markSaved);
+    wordNew.classList.add("lit-word-new");
+    wordNew.title = "아직 Word로 저장하지 않은 문장만 받아요";
+    var word = wordButton("전체 Word로 저장", function () {
+      var items = filtered();
+      if (!items.length) { throw new Error("저장할 문장이 없어요."); }
+      return hlDoc(items, "전체");
+    }, function () { return "모은문장_" + PROJ[p].short + "_전체_" + H.todayStr() + ".docx"; }, markSaved);
+    var savedMsg = el("p", "hint lit-saved-msg"); savedMsg.hidden = true;
+    msgSlot.appendChild(savedMsg);
+    acts.appendChild(wordNew);
     acts.appendChild(word); acts.appendChild(copyBtn); acts.appendChild(jsonBtn);
     c.body.appendChild(el("p", "hint lit-hl-tip", "Whimsical 마인드맵은 [JSON 내보내기]로 받은 파일을 연구 폴더에 두고 Claude에게 \"모은 문장 Whimsical로 정리해 줘\"라고 하면 만들어 드려요."));
 
@@ -2333,6 +2429,9 @@
       drawChips();
       clear(list); clear(refs);
       var items = filtered();
+      wordNew._label = "새 문장만 Word로 저장 (" + fresh().length + ")";
+      if (!wordNew.disabled) { wordNew.textContent = wordNew._label; }
+      var anySaved = st(p).hl.some(function (h) { return h.savedAt; });
       if (!items.length) {
         list.appendChild(ui.empty(st(p).hl.length ? "조건에 맞는 문장이 없어요." : "아직 모은 문장이 없어요. [한국 논문 분석] · [해외 논문 분석] 탭의 PDF에서 글을 드래그해 보세요."));
         return;
@@ -2353,7 +2452,7 @@
           var xs = g.items.filter(function (h) { return h.section === sec; }).sort(function (a, b) { return (a.page || 0) - (b.page || 0); });
           if (!xs.length) { return; }
           card.appendChild(el("h3", "lit-h", sec + " · " + xs.length));
-          xs.forEach(function (h) { card.appendChild(hlItem(p, h, { pageOnly: true })); });
+          xs.forEach(function (h) { card.appendChild(hlItem(p, h, { pageOnly: true, isNew: anySaved && !h.savedAt })); });
         });
         list.appendChild(card);
       });
@@ -2399,5 +2498,5 @@
   });
 
   App.lit = { findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson,
-    addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { slot(p, "ko").pdf = null; slot(p, "en").pdf = null; }, slot: slot, sideOf: sideOf, viaPdfDir: viaPdfDir, buildDocx: buildDocx, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
+    addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { slot(p, "ko").pdf = null; slot(p, "en").pdf = null; }, slot: slot, sideOf: sideOf, viaPdfDir: viaPdfDir, buildDocx: buildDocx, mergeDup: mergeDup, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);
