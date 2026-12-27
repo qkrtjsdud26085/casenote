@@ -202,7 +202,16 @@
       var acts = el("span", "cmp-acts");
       var bNew = el("button", "btn ghost", "+ 새 글"); bNew.type = "button";
       var bSave = el("button", "btn", "저장"); bSave.type = "button"; bSave.title = "저장 (Ctrl+S)";
-      acts.appendChild(bNew); acts.appendChild(bSave); foot.appendChild(acts);
+      /* 한글로 저장: 지금 화면의 글을 .hwpx 파일로 내려받아요(사이트 저장과는 따로) */
+      var bHwp = el("button", "btn ghost cmp-hwp", "한글로 저장"); bHwp.type = "button"; bHwp.title = "한글 파일(.hwpx)로 내려받기";
+      bHwp.addEventListener("click", function () {
+        if (!(paper.innerText || "").trim() && !fTitle.value.trim()) { window.alert("저장할 글이 없어요."); return; }
+        bHwp.disabled = true;
+        App.hwpx.save({ title: fTitle.value.trim(), html: paper.innerHTML, lh: ed.lh(), size: 11 })
+          .catch(function (err) { window.alert("한글 파일을 만들지 못했어요: " + err.message); })
+          .then(function () { bHwp.disabled = false; });
+      });
+      acts.appendChild(bNew); acts.appendChild(bSave); acts.appendChild(bHwp); foot.appendChild(acts);
       c.body.appendChild(foot);
       var note = "";
       function paintStat() {

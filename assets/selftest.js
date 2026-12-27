@@ -682,6 +682,14 @@
     $$("#view .cmp-acts .btn")[1].click(); await sleep(200);
     var cIdx = (window.__MOCK_STORE["writer/compose"] || {}).items || [];
     ok("compose saved", cIdx.length === 1 && cIdx[0].title === "시험 글" && cIdx[0].cat === "에세이" && cIdx[0].done === true && /첫 문단/.test(window.__MOCK_STORE["writer/compose_" + cIdx[0].id].html) && $$("#view .cmp-row").length === 1 && /완료/.test($("#view .cmp-row").textContent) && $("#view .cmp-row").classList.contains("cur"), JSON.stringify(cIdx));
+    /* 한글로 저장: .hwpx (zip, mimetype 먼저 · 압축 없음) — 문단 · 굵게 · 정렬 · 목록 */
+    var hp = App.hwpx.parse('가 <b>나</b><div><br></div><div style="text-align: center;">다<br>라</div><ul><li>마</li></ul><ol><li>바</li></ol>');
+    ok("hwpx parse", hp.length === 6 && hp[0].runs[1].b && !hp[1].runs.length && hp[2].align === "center" && hp[3].runs[0].text === "라" && hp[4].runs[0].text === "• " && hp[5].runs[0].text === "1. " && App.hwpx.fileName("a/b:c") === "a b c.hwpx", JSON.stringify(hp.map(function (q) { return q.runs.map(function (r) { return r.text; }).join(""); })));
+    var hBlob = await App.hwpx.build({ title: "시험 글", html: cpaper.innerHTML, lh: "180", size: 11 });
+    var hBytes = new Uint8Array(await hBlob.arrayBuffer()), hText = new TextDecoder().decode(hBytes);
+    ok("hwpx file", hBytes[0] === 0x50 && hBytes[1] === 0x4B && hText.indexOf("mimetypeapplication/hwp+zip") === 30 && hText.indexOf("<hp:t>시험 글</hp:t>") !== -1 && hText.indexOf("<hp:t>첫 문단 입니다</hp:t>") !== -1 && hText.indexOf('lineSpacing type="PERCENT" value="180"') !== -1 && hText.indexOf("Contents/section0.xml") !== -1, hText.slice(0, 80));
+    var hwpBtn = $$("#view .cmp-acts .btn")[2];
+    ok("hwpx button", !!hwpBtn && hwpBtn.textContent === "한글로 저장");
     $$("#view .cmp-acts .btn")[0].click(); await sleep(60);
     ok("compose new clears", $$("#view .cmp-meta input")[0].value === "" && $("#view .cmp-paper").textContent === "" && !$("#view .cmp-row.cur"));
     cpaper = $("#view .cmp-paper"); cpaper.innerHTML = "임시 글"; cpaper.dispatchEvent(new Event("input")); await sleep(700);
