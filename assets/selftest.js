@@ -1028,6 +1028,21 @@
     ok("lit 한국 tab hides foreign paper", $$("#view .lit-prow").length === 0 && /아직 한국 논문이 없어요/.test($("#view .lit-plist").textContent) && L.sideOf({ lang: "en" }) === "en" && L.sideOf({ title: "간접공격 척도" }) === "ko" && L.sideOf({ title: "Indirect aggression" }) === "en", $("#view .lit-plist").textContent);
     await setLitLang("ko");
     ok("lit summary shown", $$("#view .lit-prow").length === 1 && $("#view .lit-prow-cite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-prow-title").textContent) && $("#view .lit-prow").classList.contains("active") && $("#view .lit-fit") && $("#view .lit-fit").textContent === "3요인 구조 근거" && /서론 요약/.test($("#view .lit-sum-pane").textContent) && /한계 요약/.test($("#view .lit-sum-pane").textContent), $("#view .lit-plist").textContent + " / " + $("#view .lit-sum-pane").textContent);
+    /* 파일 이름을 "연도_첫저자성_제목.pdf"로 바꿔도 같은 논문 */
+    var fx = { year: "2014", authors: ["Toland, M. D."], title: "Practical guide to conducting an item response theory analysis" };
+    var fk = { year: "2019", authors: ["김연구", "이공동"], title: "가면 현상 척도의 타당화 연구" };
+    ok("lit renamed file fits its paper", L.fitsName("2014_Toland_Practical guide to conducting an item response theory analysis.pdf", fx) && L.fitsName("2014_Toland_Practical guide to conduc.pdf", fx) && L.fitsName("2014 Toland - Practical guide.pdf", fx) && !L.fitsName("2015_Toland_Practical guide.pdf", fx) && !L.fitsName("2014_Smith_Practical guide.pdf", fx) && !L.fitsName("2014_Toland_Other paper.pdf", fx) && !L.fitsName("Toland2014.pdf", fx) && L.fitsName("2019_김_가면 현상 척도의 타당화 연구.pdf", fk) && L.fitsName("2019_김연구_가면 현상 척도.pdf", fk) && !L.fitsName("2019_박_가면 현상 척도.pdf", fk));
+    /* a fake 선행연구 folder: the renamed PDF sits in a sub-folder (서론 참고문헌) */
+    function fakeDir(entries) { return { kind: "directory", values: function () { var i = 0; return { next: function () { return Promise.resolve(i < entries.length ? { done: false, value: entries[i++] } : { done: true }); } }; }, getFileHandle: function () { return Promise.reject(new Error("none")); } }; }
+    var fHit = await L.findRenamed(fakeDir([{ kind: "file", name: "notes.txt" }, fakeDir([{ kind: "file", name: "2013_Other_Something.pdf" }, { kind: "file", name: "2014_Toland_Practical guide to conducting an item response theory analysis.pdf" }])]), fx, 2);
+    var fMiss = await L.findRenamed(fakeDir([{ kind: "file", name: "2014_Smith_Practical guide.pdf" }]), fx, 2);
+    ok("lit finds the renamed PDF in a sub-folder", !!fHit && /^2014_Toland/.test(fHit.name) && fMiss === null, fHit && fHit.name);
+    var rnList = window.__MOCK_STORE["research/lit_ias"].papers, rnOld = rnList[0].file;
+    await App.setDoc(L.refs("ias").list, { papers: rnList.map(function (x, k) { return k ? x : Object.assign({}, x, { file: x.year + "_" + (x.authors[0] || "").split(",")[0] + "_" + x.title + ".pdf" }); }) }); await sleep(60);
+    var rnNew = window.__MOCK_STORE["research/lit_ias"].papers[0].file;
+    await L.importJson("ias", Object.assign({}, litIn, { paper: Object.assign({}, litIn.paper, { file: rnOld, lang: "ko" }) }), { keepCur: true }); await sleep(120);
+    ok("lit JSON keeps the renamed file", window.__MOCK_STORE["research/lit_ias"].papers.length === rnList.length && window.__MOCK_STORE["research/lit_ias"].papers[0].file === rnNew && rnNew !== rnOld, rnOld + " → " + window.__MOCK_STORE["research/lit_ias"].papers[0].file);
+    await App.setDoc(L.refs("ias").list, { papers: window.__MOCK_STORE["research/lit_ias"].papers.map(function (x, k) { return k ? x : Object.assign({}, x, { file: rnOld }); }) }); await sleep(60);
     var jPaper = window.__MOCK_STORE["research/lit_ias"].papers[0], jD = new Date(jPaper.jsonAt || "");
     ok("lit JSON day kept + shown", !!jPaper.jsonAt && !isNaN(jD) && $("#view .lit-prow-day").textContent === (jD.getMonth() + 1) + "." + jD.getDate() && /JSON을 처음 불러온 날/.test($("#view .lit-prow-day").title), $("#view .lit-prow").textContent);
     var litId = litPapers[0] && litPapers[0].id;
