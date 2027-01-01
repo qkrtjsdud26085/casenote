@@ -1497,7 +1497,8 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 @media (max-width: 700px) { .lit-prow { grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); } .lit-prow-n { display: none; } }
 .lit-info-form > .lit-apa-msg { grid-column: 1 / -1; }
 /* 분석 탭: 논문 기본 정보 · 글씨 크기 */
-.lit-fs { zoom: var(--lit-fs, 1); }
+.lit-fs { zoom: calc(var(--lit-fs, 1) * 0.9); }
+.lit-fs .lit-fs { zoom: 1; }
 .lit-fs-ctl { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .lit-fs-ctl + .lit-open-hand { margin-left: 14px; }
 .lit-fs-val { min-width: 3.2em; text-align: center; }
@@ -1651,6 +1652,8 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-ps-sides { display: flex; gap: 8px; margin-top: 12px; }
 .lit-ps-side { min-height: 40px; padding: 6px 16px; font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
 .lit-ps-side.active { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.lit-ps-secs { margin-top: 8px; }
+.lit-ps-sec .chip-n { margin-left: 6px; font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .lit-ps-list { padding: 8px; }
 .lit-ps .lit-pick-row { align-items: center; gap: 16px; padding: 10px 12px 10px 16px; border-radius: 10px; }
 .lit-ps .lit-pick-row:hover { background: color-mix(in srgb, var(--accent-2-strong) 5%, transparent); }

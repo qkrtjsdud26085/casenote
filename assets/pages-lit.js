@@ -2524,7 +2524,7 @@
     /* papers · days: what is picked ({ id: 1 } / { "2026-12-23": 1 }); nothing picked = all */
     var f = { papers: {}, days: {}, sec: "", q: "" };
     /* 모은 문장 + [내보내기 ▾] on top, then one panel: 논문 목록 (tick papers) → [문장 N개 보기] → the sentences */
-    var root = el("section", "lit-hlp"), top = el("div", "lit-hlp-top"), topL = el("div", "lit-hlp-topl");
+    var root = el("section", "lit-hlp lit-fs"), top = el("div", "lit-hlp-top"), topL = el("div", "lit-hlp-topl");
     topL.appendChild(el("h2", "lit-hlp-title", "모은 문장"));
     var savedMsg = el("p", "lit-saved-msg"); topL.appendChild(savedMsg);
     top.appendChild(topL); root.appendChild(top);
@@ -2824,9 +2824,17 @@
       b.addEventListener("click", function () { psSide = a[0]; drawPapers(); });
       psSides.appendChild(b);
     });
+    /* 묶음으로 고르기: only papers with sentences in that 묶음, counted in it; [문장 N개 보기] opens just those */
+    var psSec = "", psSecs = el("div", "lit-ps-sides lit-ps-secs");
+    psSecs.setAttribute("role", "group"); psSecs.setAttribute("aria-label", "묶음으로 고르기");
+    [""].concat(SECTIONS).forEach(function (sec) {
+      var b = el("button", "lit-ps-side lit-ps-sec", sec === "방법" ? "방법론" : sec || "모든 묶음"); b.type = "button"; b.setAttribute("data-sec", sec);
+      b.addEventListener("click", function () { psSec = sec; f.sec = sec; drawPapers(); draw(); });
+      psSecs.appendChild(b);
+    });
     var psN = el("span", "lit-ps-n"), psAll = el("button", "lit-btn lit-ps-all", "모두 선택"), psClr = el("button", "lit-btn lit-ps-clr", "선택 해제"), psSee = el("button", "lit-btn dark lit-ps-see");
     psAll.type = psClr.type = psSee.type = "button";
-    psHead.appendChild(psQ); psHead.appendChild(psSides);
+    psHead.appendChild(psQ); psHead.appendChild(psSides); psHead.appendChild(psSecs);
     [psN, psAll, psClr, psSee].forEach(function (x) { psFoot.appendChild(x); });
     [psHead, psList, psFoot].forEach(function (x) { paneP.appendChild(x); });
     function whoYear(x) {
@@ -2838,12 +2846,17 @@
     function psShown() {
       var k = psQ.value.trim().toLowerCase(), xs = st(p).papers;
       return xs.filter(function (x) { return sideOf(x) === "ko"; }).concat(xs.filter(function (x) { return sideOf(x) === "en"; })).filter(function (x) {
-        return (!psSide || sideOf(x) === psSide) && (!k || [x.title, x.file, x.year, (x.authors || []).join(" "), whoYear(x)].join(" ").toLowerCase().indexOf(k) !== -1);
+        return (!psSide || sideOf(x) === psSide) && (!psSec || st(p).hl.some(function (h) { return h.paperId === x.id && h.section === psSec; })) && (!k || [x.title, x.file, x.year, (x.authors || []).join(" "), whoYear(x)].join(" ").toLowerCase().indexOf(k) !== -1);
       });
     }
     function drawPapers() {
       Object.keys(f.papers).forEach(function (id) { if (!paperById(p, id)) { delete f.papers[id]; } });
       Array.prototype.forEach.call(psSides.children, function (b) { var on = b.getAttribute("data-side") === psSide; b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      Array.prototype.forEach.call(psSecs.children, function (b) {
+        var sec = b.getAttribute("data-sec"), on = sec === psSec, n = st(p).hl.filter(function (h) { return !sec || h.section === sec; }).length;
+        b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+        var c = b.querySelector(".chip-n") || b.appendChild(el("span", "chip-n")); c.textContent = String(n);
+      });
       var foc = psList.contains(document.activeElement) ? document.activeElement.closest(".lit-pick-row").getAttribute("data-paper") : null;
       clear(psList);
       var xs = psShown();
@@ -2853,7 +2866,7 @@
         var tt = el("span", "lit-pick-t", titleOf(x)); tt.title = titleOf(x);
         tx.appendChild(tt); tx.appendChild(el("span", "lit-pick-s", whoYear(x)));
         l.appendChild(i); l.appendChild(tx);
-        l.appendChild(el("span", "lit-pick-n", String(st(p).hl.filter(function (h) { return h.paperId === x.id; }).length)));
+        l.appendChild(el("span", "lit-pick-n", String(st(p).hl.filter(function (h) { return h.paperId === x.id && (!psSec || h.section === psSec); }).length)));
         psList.appendChild(l);
         if (foc === x.id) { i.focus({ preventScroll: true }); }
       });
@@ -2873,7 +2886,7 @@
     function toLines(on) {
       paneP.hidden = on; paneL.hidden = !on;
       /* the sentence filters belong to the sentence screen, so the counts on the 논문 목록 are always whole papers */
-      if (!on) { f.days = {}; f.sec = ""; f.q = q.value = ""; drawPapers(); }
+      if (!on) { f.days = {}; f.sec = psSec; f.q = q.value = ""; drawPapers(); }
       draw();
       if (root.getBoundingClientRect().top < 0) { root.scrollIntoView({ block: "start" }); }
       (on ? backBtn : psSee).focus({ preventScroll: true });
