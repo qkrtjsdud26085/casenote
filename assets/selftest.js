@@ -1035,7 +1035,7 @@
     ok("lit head info", !$("#view .lit-head").hidden && $("#view .lit-head-title").textContent === "Measuring adult indirect aggression" && $("#view .lit-head-au").textContent === "Forrest, S., Eatough, V., & Shevlin, M." && $("#view .lit-head-year").textContent === " (2005)" && /Aggressive Behavior, 31\(1\), 84–97/.test($("#view .lit-head-src").textContent), $("#view .lit-head").textContent);
     var fsBefore = $("#view .lit-fs-val").textContent;
     $("#view .lit-fs-up").click(); $("#view .lit-fs-up").click(); await sleep(30);
-    ok("lit font size", fsBefore === "100%" && $("#view .lit-fs-val").textContent === "120%" && getComputedStyle($("#view .lit-side-in")).zoom === "1.2" && localStorage.getItem("hds_lit_fs") === "1.2", $("#view .lit-fs-val").textContent + " " + getComputedStyle($("#view .lit-side-in")).zoom);
+    ok("lit font size", fsBefore === "100%" && $("#view .lit-fs-val").textContent === "120%" && Math.abs(Number(getComputedStyle($("#view .lit-side-in")).zoom) - 1.08) < 0.001 && localStorage.getItem("hds_lit_fs") === "1.2", $("#view .lit-fs-val").textContent + " " + getComputedStyle($("#view .lit-side-in")).zoom);
     $("#view .lit-fs-down").click(); $("#view .lit-fs-down").click(); await sleep(30);
     $("#view .lit-info-btn").click(); await sleep(40);
     ok("lit info side choice", !!$("#view .lit-lang-sel") && $("#view .lit-lang-sel").value === "ko" && $$("#view .lit-lang-sel option").map(function (o) { return o.textContent; }).join("|") === "한국 논문|해외 논문");
@@ -1099,6 +1099,13 @@
     await pTick("[data-side='']"); setVal($("#view .lit-ps-q"), "2002"); await sleep(30);
     ok("lit hl find paper", $$("#view .lit-pick-row").length === 1 && $("#view .lit-pick-row").getAttribute("data-paper") === "pk2");
     setVal($("#view .lit-ps-q"), ""); await pTick(".lit-ps-clr");
+    /* 묶음(서론 · 방법론 · 논의 · 기타)으로 고르기: papers with sentences in it, counted in it */
+    var secIntro = window.__MOCK_STORE["research/lit_ias_hl"].items.filter(function (h) { return h.section === "서론"; });
+    var secPapers = {}; secIntro.forEach(function (h) { secPapers[h.paperId] = 1; });
+    await pTick("[data-sec='서론']");
+    ok("lit hl papers by 묶음", $("#view .lit-ps-sec.active").getAttribute("data-sec") === "서론" && $$("#view .lit-pick-row").length === Object.keys(secPapers).length && $("#view .lit-ps-see").textContent === "문장 " + secIntro.length + "개 보기" && $("#view .lit-ps-sec[data-sec='방법']").firstChild.textContent === "방법론" && $("#view .lit-hlp").classList.contains("lit-fs"), $("#view .lit-ps-see").textContent + " / " + $$("#view .lit-pick-row").length);
+    await pTick("[data-sec='']");
+    ok("lit hl 묶음 back to all", $$("#view .lit-pick-row").length === 3 && $("#view .lit-ps-see").textContent === "문장 3개 보기");
     $("#view .lit-ps-see").click(); await sleep(40);
     ok("lit hl opens sentences", $("#view .lit-ps").hidden && !$("#view .lit-hlp-lines").hidden && /문장 3개/.test($("#view .lit-hlp-backt").textContent));
     $("#view .lit-ex-btn").click(); await sleep(20);
