@@ -168,11 +168,56 @@
       });
     }).catch(function () { return { state: "none" }; });
   }
-  function fileFromDir(p, name, ask) {
+  /* 파일 이름을 "논문연도_첫저자성_제목.pdf"로 바꿔도 같은 논문으로 알아봐요.
+     Letters and digits only are compared, so spaces, "?" or ":" taken out of the name don't matter, and a shortened title is fine */
+  function nameKey(s) { return String(s || "").replace(/\.pdf$/i, "").toLowerCase().replace(/[^0-9a-z\u00c0-\u024f\uac00-\ud7a3]/g, ""); }
+  function fitsName(fileName, x) {
+    if (!x || !x.year || !x.title) { return false; }
+    var last = lastName((x.authors || []).filter(Boolean)[0] || "");
+    if (!last) { return false; }
+    var stem = nameKey(fileName), t = nameKey(x.title), heads = [nameKey(x.year + last)];
+    /* 한국 이름은 성 한 글자만 써도 돼요: 김연구 → 김 */
+    if (/^[\uac00-\ud7a3]{2,4}$/.test(last)) { heads.push(nameKey(x.year + last.charAt(0))); }
+    return heads.some(function (head) {
+      if (stem.indexOf(head) !== 0) { return false; }
+      var rest = stem.slice(head.length), k = Math.min(12, rest.length, t.length);
+      return k >= 5 && rest.slice(0, k) === t.slice(0, k);
+    });
+  }
+  /* a PDF in the folder (and its sub-folders) whose new-style name fits the paper */
+  function findRenamed(dir, paper, depth) {
+    if (!dir || !dir.values) { return Promise.resolve(null); }
+    var subs = [], hit = null;
+    return (function walk(it) {
+      return it.next().then(function (r) {
+        if (r.done) { return null; }
+        var v = r.value;
+        if (v && v.kind === "file" && !hit && /\.pdf$/i.test(v.name) && fitsName(v.name, paper)) { hit = v; }
+        else if (v && v.kind === "directory") { subs.push(v); }
+        return walk(it);
+      });
+    })(dir.values()).then(function () {
+      if (hit || !(depth > 0)) { return hit; }
+      return subs.reduce(function (acc, sub) { return acc.then(function (h) { return h || findRenamed(sub, paper, depth - 1); }); }, Promise.resolve(null));
+    });
+  }
+  /* paper given: when its old file name is gone, a renamed PDF is used and the paper's file name is updated to it */
+  function fileFromDir(p, name, ask, paper) {
     return dirAccess(p, ask).then(function (a) {
       if (a.state !== "granted") { return { state: a.state }; }
-      return findInDir(a.dir, name, 2).then(function (fh) { return fh ? fh.getFile().then(function (f) { return { state: "found", file: f }; }) : { state: "missing", dir: a.dir }; });
+      return findInDir(a.dir, name, 2).then(function (fh) {
+        if (fh || !paper) { return fh; }
+        return findRenamed(a.dir, paper, 2).then(function (rh) {
+          if (rh) { relinkFile(p, paper, rh.name); }
+          return rh;
+        });
+      }).then(function (fh) { return fh ? fh.getFile().then(function (f) { return { state: "found", file: f }; }) : { state: "missing", dir: a.dir }; });
     });
+  }
+  function relinkFile(p, paper, fileName) {
+    if (!paper || paper.file === fileName) { return Promise.resolve(); }
+    paper.file = fileName;
+    return savePapers(p, st(p).papers.map(function (y) { return y.id === paper.id ? Object.assign({}, y, { file: fileName }) : y; })).catch(function (e) { console.warn("relink", e && e.message); });
   }
   /* JSON 폴더 (선행연구/json): connect once → files that are new or changed since the last look are loaded by themselves.
      The handle is kept in IndexedDB as dir:json:<p>; what was already read is remembered per browser in hds_lit_jseen_<p> */
@@ -601,7 +646,7 @@
         return recallPdf(p, id).then(function (rec) {
           if (rec && rec.bytes) { return rec.bytes; }
           if (!CAN_FOLDER || !paper.file) { return null; }
-          return fileFromDir(p, paper.file, false).then(function (r) { return r.state === "found" ? r.file.arrayBuffer() : null; });
+          return fileFromDir(p, paper.file, false, paper).then(function (r) { return r.state === "found" ? r.file.arrayBuffer() : null; });
         }).then(function (bytes) {
           if (!bytes) { return; }
           return openDoc(bytes).then(function (doc) {
@@ -714,6 +759,7 @@
           return (src.id && x.id === src.id) || (doi && String(x.doi || "").toLowerCase() === doi) || (t && norm(x.title).toLowerCase() === t) || (info.file && x.file === info.file);
         })[0];
         var id, nowIso = new Date().toISOString();
+        if (hit && hit.file && info.file && info.file !== hit.file && fitsName(hit.file, Object.assign({}, hit, info))) { delete info.file; }
         if (hit) { id = hit.id; Object.assign(hit, info); if (!hit.jsonAt) { hit.jsonAt = nowIso; } }
         else { id = String(src.id || H.uid()).replace(/[^A-Za-z0-9_-]/g, ""); papers.push(Object.assign({ id: id, addedAt: nowIso, jsonAt: nowIso }, info)); }
         var body = {};
@@ -1717,7 +1763,7 @@
     function fromFolder(paper, ask) {
       if (!CAN_FOLDER || !paper || !paper.file || !opts.openFile) { return Promise.resolve(); }
       var want = paper.id;
-      return fileFromDir(p, paper.file, ask).then(function (r) {
+      return fileFromDir(p, paper.file, ask, paper).then(function (r) {
         if (SL.cur !== want || (SL.pdf && SL.pdf.paperId === want)) { return; }
         if (r.state === "found") { info.textContent = "선행연구 폴더에서 여는 중…"; return opts.openFile(r.file); }
         if (r.state === "prompt") { dropButton("📁 선행연구 폴더에서 열기", function () { fromFolder(paper, true); }); }
@@ -1974,6 +2020,10 @@
       var hit = papers.filter(function (x) { return x.file === file.name; })[0];
       var cur = bar.current();
       var job = Promise.resolve();
+      if (!hit) {
+        var fits = papers.filter(function (x) { return fitsName(file.name, x); });
+        if (fits.length === 1) { hit = fits[0]; hit.file = file.name; job = savePapers(p, papers); }
+      }
       if (!hit && cur && !cur.file) { hit = cur; hit.file = file.name; job = savePapers(p, papers); }
       /* the same PDF opened in the other tab → it now belongs to this one */
       else if (hit && sideOf(hit) !== side) { hit.lang = side; moved = true; job = savePapers(p, papers); }
@@ -3003,6 +3053,6 @@
     App.page({ id: b + "-hl", title: "선행 논문 분석 · " + P.name + " · 모은 문장", tabLabel: "모은 문장", navHidden: true, navParent: b, render: function (view) { renderHighlights(view, p); } });
   });
 
-  App.lit = { wordClean: wordClean, wordStats: wordStats, fileName: fileName, findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson, inOrder: inOrder, trPage: trPage,
+  App.lit = { fitsName: fitsName, findRenamed: findRenamed, wordClean: wordClean, wordStats: wordStats, fileName: fileName, findInDir: findInDir, syncJsonFrom: syncJsonFrom, pairFor: pairFor, markText: markText, keyOf: keyOf, sentences: sentences, PROJ: PROJ, SECTIONS: SECTIONS, apaInText: apaInText, apaRef: apaRef, apaRefRuns: apaRefRuns, journalPage: journalPage, importJson: importJson, inOrder: inOrder, trPage: trPage,
     addHighlight: addHighlight, parseApa: parseApa, tidy: tidy, _dropOpen: function (p) { slot(p, "ko").pdf = null; slot(p, "en").pdf = null; }, slot: slot, sideOf: sideOf, viaPdfDir: viaPdfDir, buildDocx: buildDocx, mergeDup: mergeDup, docxXml: docxXml, loadPdfjs: loadPdfjs, refs: R };
 })(window.App);
