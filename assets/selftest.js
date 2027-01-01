@@ -1028,6 +1028,8 @@
     ok("lit 한국 tab hides foreign paper", $$("#view .lit-prow").length === 0 && /아직 한국 논문이 없어요/.test($("#view .lit-plist").textContent) && L.sideOf({ lang: "en" }) === "en" && L.sideOf({ title: "간접공격 척도" }) === "ko" && L.sideOf({ title: "Indirect aggression" }) === "en", $("#view .lit-plist").textContent);
     await setLitLang("ko");
     ok("lit summary shown", $$("#view .lit-prow").length === 1 && $("#view .lit-prow-cite").textContent === "Forrest et al., 2005" && /Measuring/.test($("#view .lit-prow-title").textContent) && $("#view .lit-prow").classList.contains("active") && $("#view .lit-fit") && $("#view .lit-fit").textContent === "3요인 구조 근거" && /서론 요약/.test($("#view .lit-sum-pane").textContent) && /한계 요약/.test($("#view .lit-sum-pane").textContent), $("#view .lit-plist").textContent + " / " + $("#view .lit-sum-pane").textContent);
+    var jPaper = window.__MOCK_STORE["research/lit_ias"].papers[0], jD = new Date(jPaper.jsonAt || "");
+    ok("lit JSON day kept + shown", !!jPaper.jsonAt && !isNaN(jD) && $("#view .lit-prow-day").textContent === (jD.getMonth() + 1) + "." + jD.getDate() && /JSON을 처음 불러온 날/.test($("#view .lit-prow-day").title), $("#view .lit-prow").textContent);
     var litId = litPapers[0] && litPapers[0].id;
     await L.addHighlight("ias", { paperId: litId, text: "Items were\n grouped into three sub-\nscales", page: 4, section: "방법" });
     await sleep(120);
@@ -1095,17 +1097,23 @@
     ok("lit hl pick several papers", nP1 === 1 && nP2 === 2 && $("#view .lit-ps-n").textContent === "2편 선택" && $("#view .lit-ps-see").textContent === "문장 2개 보기" && /고른 문장 저장/.test($("#view .lit-word-all").textContent) && exN("all") === "2", nP1 + " / " + nP2 + " " + $("#view .lit-ps-foot").textContent);
     await pTick("[data-side='ko']"); var nKo = $$("#view .lit-pick-row").length, tKo = $("#view .lit-pick-row").textContent;
     await pTick("[data-side='en']"); await pTick(".lit-ps-all");
-    ok("lit hl side and pick all", nKo === 1 && /고르기 둘김고름 · 20021/.test(tKo) && $$("#view .lit-hl-item").length === 3 && $("#view .lit-pick-papers [data-paper='" + hId + "'] input").checked, tKo);
+    ok("lit hl side and pick all", nKo === 1 && /고르기 둘김고름 · 2002서론방법론논의1/.test(tKo) && $$("#view .lit-hl-item").length === 3 && $("#view .lit-pick-papers [data-paper='" + hId + "'] input").checked, tKo);
     await pTick("[data-side='']"); setVal($("#view .lit-ps-q"), "2002"); await sleep(30);
     ok("lit hl find paper", $$("#view .lit-pick-row").length === 1 && $("#view .lit-pick-row").getAttribute("data-paper") === "pk2");
     setVal($("#view .lit-ps-q"), ""); await pTick(".lit-ps-clr");
-    /* 묶음(서론 · 방법론 · 논의 · 기타)으로 고르기: papers with sentences in it, counted in it */
-    var secIntro = window.__MOCK_STORE["research/lit_ias_hl"].items.filter(function (h) { return h.section === "서론"; });
-    var secPapers = {}; secIntro.forEach(function (h) { secPapers[h.paperId] = 1; });
+    /* 논문 분류: mark a paper 서론 · 방법론 · 논의 on its row, then the row of 분류 filters the papers */
+    $("#view .lit-pick-row[data-paper='pk1'] .lit-use[data-use='서론']").click(); await sleep(60);
+    $("#view .lit-pick-row[data-paper='pk2'] .lit-use[data-use='방법']").click(); await sleep(60);
+    var usePk = (window.__MOCK_STORE["research/lit_ias"].papers || []).filter(function (x) { return x.use && x.use.length; });
+    ok("lit paper 분류 saved", usePk.length === 2 && usePk.some(function (x) { return x.id === "pk1" && x.use.join() === "서론"; }) && usePk.some(function (x) { return x.id === "pk2" && x.use.join() === "방법"; }) && !$("#view .lit-pick-row[data-paper='pk1'] input").checked && $("#view .lit-pick-row[data-paper='pk1'] .lit-use.on").textContent === "서론" && $("#view .lit-pick-row[data-paper='pk2'] .lit-use.on").textContent === "방법론", JSON.stringify(usePk));
     await pTick("[data-sec='서론']");
-    ok("lit hl papers by 묶음", $("#view .lit-ps-sec.active").getAttribute("data-sec") === "서론" && $$("#view .lit-pick-row").length === Object.keys(secPapers).length && $("#view .lit-ps-see").textContent === "문장 " + secIntro.length + "개 보기" && $("#view .lit-ps-sec[data-sec='방법']").firstChild.textContent === "방법론" && $("#view .lit-hlp").classList.contains("lit-fs"), $("#view .lit-ps-see").textContent + " / " + $$("#view .lit-pick-row").length);
+    ok("lit papers by 분류", $$("#view .lit-pick-row").length === 1 && $("#view .lit-pick-row").getAttribute("data-paper") === "pk1" && $("#view .lit-ps-see").textContent === "문장 1개 보기" && /1$/.test($("#view .lit-ps-sec[data-sec='서론']").textContent) && $("#view .lit-hlp").classList.contains("lit-fs"), $("#view .lit-ps-see").textContent + " / " + $$("#view .lit-pick-row").length);
+    await pTick("[data-sec='none']");
+    ok("lit papers not yet 분류", $$("#view .lit-pick-row").length === 1 && $("#view .lit-pick-row").getAttribute("data-paper") === hId);
+    $("#view .lit-pick-row[data-paper='" + hId + "'] .lit-use[data-use='논의']").click(); await sleep(60);
+    ok("lit 분류 moves paper out of 분류 안 함", $$("#view .lit-pick-row").length === 0 && $("#view .lit-ps-see").disabled);
     await pTick("[data-sec='']");
-    ok("lit hl 묶음 back to all", $$("#view .lit-pick-row").length === 3 && $("#view .lit-ps-see").textContent === "문장 3개 보기");
+    ok("lit 분류 back to all", $$("#view .lit-pick-row").length === 3 && $("#view .lit-ps-see").textContent === "문장 3개 보기");
     $("#view .lit-ps-see").click(); await sleep(40);
     ok("lit hl opens sentences", $("#view .lit-ps").hidden && !$("#view .lit-hlp-lines").hidden && /문장 3개/.test($("#view .lit-hlp-backt").textContent));
     $("#view .lit-ex-btn").click(); await sleep(20);

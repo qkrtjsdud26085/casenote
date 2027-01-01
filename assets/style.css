@@ -1480,13 +1480,14 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-bar .lit-bar-row { justify-content: flex-end; }
 .lit-plist { margin-top: 10px; max-height: calc(10 * 2.5rem + 2px); overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
 .lit-plist .empty-state { margin: 10px; }
-.lit-prow { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; height: 2.5rem; padding: 0 12px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.lit-prow { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto auto; gap: 12px; align-items: center; width: 100%; height: 2.5rem; padding: 0 12px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
 .lit-prow:last-child { border-bottom: 0; }
 .lit-prow:hover { background: var(--surface-2); }
 .lit-prow.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .lit-prow-cite { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lit-prow-title { font-size: 0.84rem; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lit-prow-n { font-family: var(--font-mono); font-size: 0.74rem; color: var(--accent-2-strong); }
+.lit-prow-day { font-family: var(--font-mono); font-size: 0.72rem; color: var(--ink-soft); min-width: 3.4em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lit-apa-in { width: 100%; font-size: 0.84rem; }
 .lit-apa-msg { margin: 2px 0 6px; }
 .lit-apa-msg.bad { color: var(--accent-strong); }
@@ -1654,6 +1655,13 @@ button.lit-hl-cite { display: inline-block; padding: 0; background: none; border
 .lit-ps-side.active { color: var(--bg); background: var(--ink); border-color: var(--ink); }
 .lit-ps-secs { margin-top: 8px; }
 .lit-ps-sec .chip-n { margin-left: 6px; font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.lit-use-tags { flex: none; display: inline-flex; gap: 4px; margin-left: auto; }
+.lit-use { min-height: 28px; padding: 2px 9px; font: inherit; font-size: 0.74rem; font-weight: 600; color: var(--ink-soft); background: none; border: 1px dashed var(--line); border-radius: 999px; cursor: pointer; }
+.lit-use:hover { color: var(--ink); border-color: var(--ink-soft); }
+.lit-use.on { color: var(--bg); background: var(--accent-2-strong); border: 1px solid var(--accent-2-strong); }
+.lit-use:focus-visible { outline: 2px solid var(--accent-2-strong); outline-offset: 1px; }
+.lit-ps .lit-pick-row .lit-pick-tx { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 560px) { .lit-ps .lit-pick-row { flex-wrap: wrap; } .lit-use-tags { order: 3; margin-left: 34px; } }
 .lit-ps-list { padding: 8px; }
 .lit-ps .lit-pick-row { align-items: center; gap: 16px; padding: 10px 12px 10px 16px; border-radius: 10px; }
 .lit-ps .lit-pick-row:hover { background: color-mix(in srgb, var(--accent-2-strong) 5%, transparent); }
